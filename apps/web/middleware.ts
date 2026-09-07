@@ -63,6 +63,7 @@ export async function middleware(request: NextRequest) {
     pathname === "/login" ||
     pathname === "/api/auth/login" ||
     pathname.startsWith("/_next") ||
+    pathname.startsWith("/api/v1/") ||
     pathname === "/favicon.ico";
 
   // If already logged in and hitting /login, redirect to overview
