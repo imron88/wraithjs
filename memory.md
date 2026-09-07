@@ -293,8 +293,85 @@ WraithJS pivoted from a CLI-only tool to a **full web app on Next.js**, matching
     - Video Recording: `phase8_monitoring_demo_1788800673667.webp`
 - **Next**: Phase 9 (AI integration: Ollama, OpenAI, Anthropic, Gemini, Grok, OpenRouter, BYO key encrypted at rest, per-finding report analysis, Ghost AI mode).
 
+## Phase 9 Completion — 2026-09-07
 
+- **Built**:
+  - `packages/shared/src/ai/`: Provider adapter abstraction with implementations for Ollama (`localhost:11434`), OpenAI (`gpt-4o`/`gpt-4o-mini`), Anthropic (`claude-3-5-sonnet`), Google Gemini (`gemini-1.5-pro`/`flash`), xAI Grok (`grok-beta`), and OpenRouter.
+  - `packages/shared/src/crypto.ts`: Encrypted-at-rest storage for BYO API keys via AES-256-GCM (`APP_ENCRYPTION_KEY`) in the `Setting` table (`ai_config`).
+  - `/settings/ai-providers`: Dark security UI for provider selection, endpoint configuration, key management (Rule #8: never revealed plaintext), and connectivity test.
+  - AI analysis routes: `/api/internal/ai/analyze-finding/[id]` (per-finding impact, exploitation path, remediation) and `/api/internal/ai/deobfuscate` / `ghost-mode/[scanId]` (Ghost AI deobfuscation + finding ranking).
+  - Rules #11 & #12: App functions 100% offline without AI; AI triage is strictly additive and non-blocking.
+  - `test-phase9-dod.mjs`: Automated 10-step verification suite passing all checks.
+- **Verification Results**:
+  - `test-phase9-dod.mjs` passed 10/10 assertions.
+  - All unit and integration tests passing.
+- **Next**: Phase 10 (REST API + API Keys + Dependency Confusion check).
 
+## Phase 10 Completion — 2026-09-08
 
+- **Built**:
+  - `packages/shared/src/rateLimit.ts`: Sliding-window in-memory rate limiter enforcing per-minute and per-day limits per API key (Rule #9). Configurable via `wraithjs.config.yaml`.
+  - `packages/shared/src/rateLimit.test.ts`: Vitest test suite with 7 passing tests covering minute/day limits, 429 Retry-After headers, and key isolation.
+  - `packages/shared/src/depcheck.ts`: Dependency Confusion detection checking whether npm package names exist on the public npm registry without downloading tarballs or executing code (Rule #2).
+  - `apps/web/lib/apiKeyAuth.ts`: API key authentication helper validating Bearer tokens, checking revocation, updating `lastUsedAt`, enforcing rate limits, and returning standardized API responses.
+  - `apps/web/app/api/internal/api-keys/route.ts` & `[id]/route.ts`: API key CRUD routes. One-time plaintext reveal on creation (Rule #7); only SHA-256 hash stored in DB; soft-delete revocation.
+  - `apps/web/app/api/v1/scans/route.ts`: REST API v1 scan creation and paginated listing with API key authentication and rate limiting.
+  - `apps/web/app/api/v1/scans/[id]/route.ts`: REST API v1 scan status and details with masked secrets.
+  - `apps/web/app/api/v1/scans/[id]/findings/route.ts`: REST API v1 scan findings with severity/category/status filters and pagination.
+  - `apps/web/app/api/v1/findings/route.ts`: REST API v1 cross-scan findings search.
+  - `apps/web/app/api/v1/depcheck/route.ts`: REST API v1 Dependency Confusion check endpoint supporting single or batch package queries.
+  - `apps/web/middleware.ts`: Updated to bypass session auth on `/api/v1/*` routes so API key auth is handled independently.
+  - `apps/web/app/(dashboard)/settings/api-keys/ApiKeysClient.tsx` & `page.tsx`: Complete API key management UI with key creation modal, copy-once display (Rule #7), rate limit metrics, and revocation modal.
+  - `cli/src/index.ts`: Upgraded CLI wrapper connecting to REST API v1 for `scan`, `scans`, `status`, `findings`, `depcheck`, and `config`.
+  - `test-phase10-dod.mjs`: Automated Definition of Done verification test suite.
+- **Verification Results**:
+  - `test-phase10-dod.mjs` passed 9/9 verification steps:
+    1. Admin user authenticated with session cookie.
+    2. API key created; plaintext returned once; SHA-256 hash stored; never leaked in listing.
+    3. Fixture server running at port 3097.
+    4. REST API v1 scan lifecycle: create scan via API key → worker processes job → poll status → get 4 findings with pagination.
+    5. Server-enforced rate limiting: 429 Too Many Requests returned when limit exceeded with `Retry-After: 61s` and `X-RateLimit-*` headers.
+    6. Auth rejection: 401 returned for missing key, invalid key, and revoked key.
+    7. Dependency Confusion check: public package (`express`) verified safe; private non-existent package flagged vulnerable; batch verification working.
+    8. Session cookies properly rejected on `/api/v1/*` (clean isolation between session and API key auth).
+    9. Public API route aliases verified.
+  - Browser UI subagent verified key creation flow and modal at `http://localhost:3007/settings/api-keys`:
+    - Video recording: `phase10_apikeys_demo_1788810613126.webp`
+    - Screenshot: `api_keys_page_verified_1788810950141.png`
+  - CLI verified end-to-end against live server (`depcheck`, `scans`, and `--help`).
+- **Next**: Phase 11 (Webhooks + Slack alerts) per `phases.md`.
 
+## Phase 11 Completion — 2026-09-08
 
+- **Built**:
+  - `packages/db/prisma/schema.prisma`: Added `name` and relation `deliveries WebhookDelivery[]` to `Webhook`; added `model WebhookDelivery` recording `id`, `webhookId`, `event`, `statusCode`, `durationMs`, `success`, `attempts`, `error`, `requestPayload`, and `createdAt`. Synchronized via `prisma db push` and `prisma generate`.
+  - `packages/shared/src/webhook.ts`: Cryptographic HMAC-SHA256 signer (`signWebhookPayload`), timing-safe signature verifier (`verifyWebhookSignature`), standardized payload builder (`buildWebhookPayload`) strictly enforcing Rule #4 redaction, Slack Block Kit alert builder (`buildSlackFindingAlert`), and HTTP delivery executor with exponential backoff (`executeWebhookDelivery`).
+  - `packages/shared/src/webhook.test.ts`: Vitest test suite with 8 tests asserting valid signature generation, tampered payload rejection, wrong secret rejection, and Rule #4 redaction.
+  - `apps/worker/src/webhook/dispatcher.ts`: Worker event dispatcher handling `scan.completed` and `scan.failed` webhooks with up to 3 retry attempts and delivery logging; dispatches Slack Block Kit alert notifications when newly exposed findings are detected on monitored targets.
+  - `apps/worker/src/pipeline.ts` & `jobRunner.ts`: Wired `scan.completed`, `scan.failed`, and Slack alert dispatchers into scan pipeline and background job lifecycle.
+  - `apps/web/app/api/internal/webhooks/`: Full CRUD route handlers. Plaintext signing secret is shown strictly once on creation (Rule #7); secret is stored encrypted at rest via AES-256-GCM. Includes `[id]/deliveries` and `[id]/test` endpoints.
+  - `apps/web/app/api/internal/settings/slack/`: Encrypted Slack configuration handler (`GET`, `POST`) and test alert dispatcher (`test/route.ts`).
+  - Public route aliases: Re-exported all `/api/webhooks/*` and `/api/settings/slack/*` routes.
+  - `apps/web/app/(dashboard)/settings/webhooks/`: Complete Webhook management UI with 4 KPI summary cards, Add Webhook modal, Rule #7 one-time secret modal with copy button, test ping action, and delivery history logs modal.
+  - `apps/web/app/(dashboard)/settings/integrations/`: Slack Incoming Webhook configuration card with toggle switch, URL input with preview/masking, destination channel field, and instant test alert button.
+  - `test-phase11-dod.mjs`: Complete automated Definition of Done verification test suite.
+- **Verification Results**:
+  - `test-phase11-dod.mjs` passed 10/10 test phases:
+    1. Mock webhook and Slack receiver running on port 3098.
+    2. Admin user authenticated with session cookie.
+    3. Webhook CRUD & Rule #7: secret returned once in plaintext, stored encrypted at rest, omitted in listings.
+    4. Fixture server running on port 3097.
+    5. Scan completed: `scan.completed` webhook delivered to receiver.
+    6. Signature verification passed with valid HMAC-SHA256 (`X-WraithJS-Signature`); Rule #4 redaction verified across all findings.
+    7. `scan.failed` webhook delivered with valid HMAC-SHA256 signature on pipeline failure.
+    8. Exponential backoff retry verified against failing receiver (3 attempts made) and logged in `WebhookDelivery`.
+    9. Slack Incoming Webhook test message delivered with Block Kit formatting and Rule #4 redacted findings.
+    10. Webhook settings UI pages and public API aliases verified.
+  - Unit tests: `npx vitest run packages/shared/src/webhook.test.ts` passed 8/8 tests.
+  - Browser UI subagent verified key flows:
+    - Webhook creation and one-time secret modal.
+    - Delivery history log modal.
+    - Slack integrations settings card.
+    - Video recording: `phase11_webhooks_demo_1788812888078.webp`
+    - Screenshot: `slack_integrations_card_1788813129839.png`
+- **Next**: Phase 12 (Polish & deployment: README with `docker compose up`, `wraithjs.config.yaml` inline docs, security-hardening pass).

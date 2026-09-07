@@ -9,6 +9,7 @@ import { deepCrawlLiveHostJs } from "./crawler/deepCrawler.js";
 import { SourceMapResolver } from "./sourcemap/resolver.js";
 import { detectSecretsInAsset } from "./detector/secretDetector.js";
 import { extractEndpointsInAsset } from "./endpoints/extractor.js";
+import { dispatchWebhooksForEvent, dispatchSlackAlert } from "./webhook/dispatcher.js";
 
 export class ScanCancelledError extends Error {
   constructor(message = "Scan cancelled by user") {
@@ -97,6 +98,9 @@ async function finalizeScanCompletion(scanId: string, targetId: string): Promise
           "monitor",
           "warn"
         );
+
+        // Dispatch Slack alert if configured (Phase 11)
+        await dispatchSlackAlert(target.value, scanId, diff.delta, diff.newFindings);
       }
     } else {
       // First baseline scan
@@ -169,6 +173,9 @@ async function finalizeScanCompletion(scanId: string, targetId: string): Promise
       // Hard Gate Rule #12: AI failures must never fail or block a scan
       console.warn(`[Scan ${scanId}] Optional Ghost AI triage skipped/failed:`, aiErr);
     }
+
+    // Dispatch scan.completed webhooks (Phase 11)
+    await dispatchWebhooksForEvent("scan.completed", currentScan, currentScan.findings);
   } catch (err) {
     console.error(`[Scan ${scanId}] Error in finalizeScanCompletion:`, err);
   }

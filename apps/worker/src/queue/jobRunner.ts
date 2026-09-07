@@ -1,5 +1,6 @@
 import { prisma } from "@wraithjs/db";
 import { runScanPipeline, ScanCancelledError } from "../pipeline.js";
+import { dispatchWebhooksForEvent } from "../webhook/dispatcher.js";
 
 export async function processNextJob(): Promise<boolean> {
   // Find next pending job
@@ -103,6 +104,15 @@ export async function processNextJob(): Promise<boolean> {
           step: "failed",
         },
       });
+
+      // Dispatch scan.failed webhooks (Phase 11)
+      const failedScan = await prisma.scan.findUnique({
+        where: { id: job.scanId },
+        include: { target: true },
+      });
+      if (failedScan) {
+        await dispatchWebhooksForEvent("scan.failed", failedScan, []);
+      }
     }
   } else {
     // If no scanId associated, just complete

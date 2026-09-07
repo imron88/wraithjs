@@ -134,15 +134,33 @@ model ApiKey {
 }
 
 model Webhook {
-  id                 String    @id @default(cuid())
+  id                 String            @id @default(cuid())
+  name               String            @default("Webhook")
   url                String
   encryptedSecret    String
-  events             String    @default("scan.completed,scan.failed")
-  isActive           Boolean   @default(true)
+  events             String            @default("scan.completed,scan.failed")
+  isActive           Boolean           @default(true)
   lastDeliveryStatus String?
   lastDeliveredAt    DateTime?
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  deliveries         WebhookDelivery[]
+}
+
+model WebhookDelivery {
+  id             String   @id @default(cuid())
+  webhookId      String
+  event          String
+  statusCode     Int?
+  durationMs     Int?
+  success        Boolean  @default(false)
+  attempts       Int      @default(1)
+  error          String?
+  requestPayload String?
+  createdAt      DateTime @default(now())
+
+  webhook        Webhook  @relation(fields: [webhookId], references: [id], onDelete: Cascade)
 }
 
 model Job {
