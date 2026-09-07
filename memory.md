@@ -41,4 +41,23 @@ WraithJS pivoted from a CLI-only tool to a **full web app on Next.js**, matching
 - Architecture: monorepo — `apps/web` (Next.js dashboard + REST API) + `apps/worker` (background scan engine) + `packages/db` (Prisma/SQLite) + `packages/shared` + `packages/rules`, DB-backed job queue (no Redis), SSE for live progress, Playwright reused for both Deep Scan crawling and PDF generation.
 - "WAF Bypass Intelligence" scoped deliberately narrow: fingerprinting + polite request pacing only, explicitly not real evasion/bypass techniques — see rules.md #2.
 - v1 CLI-only docs are superseded; the CLI now survives only as a thin client over `/api/v1` (Phase 10).
-- Status: **docs-only** still — no code written yet. Next action: Phase 0 (monorepo scaffolding) per the new phases.md.
+- Status: **Phase 0 completed** — monorepo scaffolded, Prisma SQLite configured, single-admin Argon2id auth enforced, Next.js dashboard shell and empty Overview state live, worker heartbeat running, all Phase 0 DoD checks passing.
+- Next action: Phase 1 (Scan engine core port).
+
+## Phase 0 Completion — 2026-09-07
+
+- **Built**:
+  - Monorepo workspace configuration via npm workspaces (`apps/web`, `apps/worker`, `packages/db`, `packages/shared`, `packages/rules`, `cli`).
+  - `packages/db`: Prisma schema modeling `User`, `Target`, `Scan`, `ScanEvent`, `Host`, `Asset`, `Finding`, `ApiKey`, `Webhook`, `Job`, and `Setting` backed by SQLite. Admin user seed script with Argon2id hashing.
+  - `packages/shared`: Core library with Argon2id password hashing/verification, Web Crypto HMAC-SHA256 session token management (edge-compatible for middleware), AES-256-GCM encryption/decryption (`APP_ENCRYPTION_KEY`), Rule 4 compliant secret redaction (`redactSecret`), YAML config loader for `wraithjs.config.yaml`, and 7 automated unit tests.
+  - `packages/rules`: Rule pack loader supporting PCRE `(?i)` flag adaptation with starter rules for cloud keys and SaaS tokens.
+  - `apps/web`: Next.js 15 App Router app with dark security-tool UI adhering to `design.md`. Persistent Sidebar, Header with real-time DB & worker health indicator, `/login` page, session auth `middleware.ts` gating all `/` and `/api/*` routes, `/` Overview page with fresh-install state, placeholder pages for all routes, and shared UI components (`SeverityBadge`, `StatusPill`, `RedactedValue`).
+  - `apps/worker`: Background engine skeleton with DB-backed `Job` table polling loop and `worker_heartbeat` writer in the `Setting` table.
+  - `docker-compose.yml`: Unified configuration for `web` (port 3000) and `worker` sharing `/data/wraithjs.db`.
+  - `test-phase0-dod.mjs`: Automated E2E verification test suite verifying all 6 Definition of Done assertions.
+- **Decisions / Trade-offs**:
+  - Used `@node-rs/argon2` with prebuilt N-API Rust binaries to guarantee reliable native execution across Windows and Linux without C++ toolchain dependencies.
+  - Used standard Web Crypto API for session signing/verification in `packages/shared` and Next.js `middleware.ts` to ensure compatibility across edge and Node runtimes.
+  - Adapted PCRE inline flags (`(?i)`) in `packages/rules` dynamically for JS RegExp compilation.
+- **Deferred**: Core scan engine pipeline implementation (enumeration, crawler, secret scanner, source-map resolution) scheduled for Phase 1.
+- **Next**: Start Phase 1 (Scan engine core).
