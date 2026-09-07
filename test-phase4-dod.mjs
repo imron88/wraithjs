@@ -18,6 +18,9 @@ async function runPhase4DodVerification() {
   fixture.setVersion(1);
   console.log(`      ✓ Fixture server running on http://127.0.0.1:${FIXTURE_PORT} [v1]`);
 
+  // Ensure clean baseline state for test target
+  await prisma.target.deleteMany({ where: { value: `http://127.0.0.1:${FIXTURE_PORT}` } });
+
   try {
     // 2. Authenticate admin user
     console.log("[2/8] Authenticating admin user to obtain session cookie...");

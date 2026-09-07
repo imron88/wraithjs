@@ -202,5 +202,32 @@ WraithJS pivoted from a CLI-only tool to a **full web app on Next.js**, matching
   - Visual verification captured via browser subagent (`phase5_new_scan_intake_options_1788798018198.png` and recording `phase5_new_scan_demo_1788797689757.webp`).
 - **Next**: Phase 6 (Deep Scan + WAF fingerprinting).
 
+## Phase 6 Completion — 2026-09-07
+
+- **Built**:
+  - `apps/worker/package.json`: Installed `playwright` with Chromium headless shell for deep dynamic crawling and dynamic import extraction.
+  - `apps/worker/src/crawler/deepCrawler.ts`: Playwright-based dynamic crawler that launches headless Chromium, intercepts runtime `.js` and script responses, performs simulated user interactions (scrolling, button/trigger clicks), extracts rendered inline scripts, resolves source maps, enforces `maxJsUrls` cap (default 5,000 for deep scans), and provides automatic graceful fallback to static crawling.
+  - `apps/worker/src/waf/wafFingerprint.ts`: Enhanced WAF and CDN signature database covering Cloudflare, AWS CloudFront / WAF, Akamai, Fastly, Imperva Incapsula, Sucuri Cloudproxy, ModSecurity, and F5 BIG-IP across response headers, cookies, and HTML block-page signatures. Implemented adaptive request pacing (`getAdaptiveDelayMs`) strictly complying with Hard Gate Rule #2 (polite delay increase to prevent tripping rate limits; zero payload evasion).
+  - `apps/worker/src/crawler/staticCrawler.ts` & `apps/worker/src/pipeline.ts`: Added `startPath` support so targeted paths (e.g. `/deep-interactive`) are crawled properly; integrated `deepCrawlLiveHostJs` when `mode === "deep"` or `deepCrawl: true`; wired WAF inspection with both headers and body text; persisted `wafFingerprint` on `Scan` and `Host` records.
+  - `test-fixtures/server.mjs`: Added `/deep-interactive` dynamic import fixture with button trigger, lazy chunk route `/chunks/lazy-auth-module.chunk.js`, and WAF simulation modes (`Cloudflare`, `AWS CloudFront / WAF`, `BlockPage`).
+  - `test-phase6-dod.mjs`: Complete automated Definition of Done verification test suite.
+- **Verification Results**:
+  - `test-phase6-dod.mjs` passed 6/6 test phases:
+    1. Admin user authenticated with signed session cookie.
+    2. Verified configurable max-JS-URL cap in Deep mode (`maxJsUrls: 5000`, `deepCrawl: true`).
+    3. Verified adaptive request pacing (250ms normal -> 500ms when behind WAF) conforming to Rule #2.
+    4. Dynamic chunk crawling:
+       - Static domain scan against `/deep-interactive` correctly did not trigger dynamic lazy chunk.
+       - Playwright deep scan navigated, simulated interaction, clicked button, caught dynamic `/chunks/lazy-auth-module.chunk.js`, discovered planted secret `sk_live_51MLazyChunkStripeKeySecretLive776655`, verified default redaction, verified AES-256-GCM encryption at rest, and unmasked cleanly via deliberate reveal endpoint.
+    5. WAF header fingerprinting: detected `Cloudflare` and persisted on scan and host.
+    6. WAF block-page HTML signature: detected `Cloudflare` from block-page content.
+  - Regression verification passing 100%: `test-phase0-dod.mjs`, `test-phase1-dod.mjs`, `test-phase2-dod.mjs`, `test-phase3-dod.mjs`, `test-phase4-dod.mjs`, `test-phase5-dod.mjs`, and `npm run test --workspace=@wraithjs/shared` (10/10 tests).
+  - Both `@wraithjs/web` and `@wraithjs/worker` compile cleanly with zero TypeScript errors.
+  - Visual verification captured via browser subagent:
+    - Deep Scan details page: `deep_scan_details_1788798935919.png`
+    - WAF Cloudflare badge: `waf_cloudflare_header_1788799046120.png`
+- **Next**: Phase 7 (PDF Security Reports).
+
+
 
 

@@ -11,9 +11,10 @@
   },
   "dependencies": {
     "@wraithjs/db": "*",
-    "@wraithjs/shared": "*",
     "@wraithjs/rules": "*",
-    "dotenv": "^16.4.7"
+    "@wraithjs/shared": "*",
+    "dotenv": "^16.4.7",
+    "playwright": "^1.63.0"
   },
   "devDependencies": {
     "@types/node": "^22.13.9",

@@ -91,7 +91,7 @@ const CLEAN_HTML = `<!DOCTYPE html>
 </body>
 </html>`;
 
-export function createFixtureServer(port = 3099, host = "0.0.0.0") {
+export function createFixtureServer(port = 3099, host = "0.0.0.0", wafType = null) {
   let currentVersion = 1;
 
   const server = http.createServer((req, res) => {
@@ -105,34 +105,84 @@ export function createFixtureServer(port = 3099, host = "0.0.0.0") {
       return;
     }
 
+    // WAF simulation headers
+    const wafHeaders = {};
+    if (wafType === "Cloudflare") {
+      wafHeaders["cf-ray"] = "897654321-DFW";
+      wafHeaders["cf-cache-status"] = "HIT";
+      wafHeaders["server"] = "cloudflare";
+    } else if (wafType === "AWS CloudFront / WAF") {
+      wafHeaders["x-amz-cf-id"] = "ABCDE123456789==";
+      wafHeaders["x-amzn-waf-action"] = "allow";
+      wafHeaders["server"] = "CloudFront";
+    } else if (wafType === "BlockPage") {
+      res.writeHead(403, {
+        "Content-Type": "text/html",
+        "cf-ray": "897654321-BLOCK",
+        "server": "cloudflare",
+      });
+      res.end("<html><body><h1>Attention Required! | Cloudflare</h1><p>Cloudflare Ray ID: 897654321-BLOCK</p></body></html>");
+      return;
+    }
+
     if (url === "/" || url === "/index.html") {
-      res.writeHead(200, { "Content-Type": "text/html" });
+      res.writeHead(200, { "Content-Type": "text/html", ...wafHeaders });
       res.end(DIRTY_HTML);
+    } else if (url === "/deep-interactive" || url === "/deep-interactive.html") {
+      // Interactive page that only requests the chunk on button click
+      res.writeHead(200, { "Content-Type": "text/html", ...wafHeaders });
+      res.end(`<!DOCTYPE html>
+<html>
+<head><title>Deep Interactive Fixture</title></head>
+<body>
+  <h1>Interactive Deep Crawl Target</h1>
+  <p>Static sweep will not fetch unlinked chunks.</p>
+  <button id="load-chunk-btn" onclick="triggerDynamicImport()">Load Secure Module</button>
+  <script>
+    function triggerDynamicImport() {
+      import('/chunks/lazy-auth-module.chunk.js').then(m => {
+        console.log('Lazy auth chunk loaded successfully');
+      });
+    }
+  </script>
+</body>
+</html>`);
+    } else if (url === "/chunks/lazy-auth-module.chunk.js") {
+      res.writeHead(200, {
+        "Content-Type": "application/javascript",
+        ...wafHeaders,
+      });
+      res.end(`// Lazy-loaded auth chunk requested only via dynamic interaction
+export const LAZY_STRIPE_SECRET = "sk_live_51MLazyChunkStripeKeySecretLive776655";
+export const LAZY_ENDPOINT = "/api/v3/internal/super-admin/export";
+fetch(LAZY_ENDPOINT);
+`);
     } else if (url.startsWith("/app.bundle.js") && !url.endsWith(".map")) {
       const v = url.includes("v=2") ? 2 : currentVersion;
       res.writeHead(200, {
         "Content-Type": "application/javascript",
         "Server": "Wraith-Fixture-Server",
+        ...wafHeaders,
       });
       res.end(v === 2 ? DIRTY_BUNDLE_V2 : DIRTY_BUNDLE_V1);
     } else if (url === "/app.bundle.js.map") {
-      res.writeHead(200, { "Content-Type": "application/json" });
+      res.writeHead(200, { "Content-Type": "application/json", ...wafHeaders });
       res.end(testSourceMap);
     } else if (url === "/clean" || url === "/clean/") {
-      res.writeHead(200, { "Content-Type": "text/html" });
+      res.writeHead(200, { "Content-Type": "text/html", ...wafHeaders });
       res.end(CLEAN_HTML);
     } else if (url === "/clean.bundle.js") {
-      res.writeHead(200, { "Content-Type": "application/javascript" });
+      res.writeHead(200, { "Content-Type": "application/javascript", ...wafHeaders });
       res.end(CLEAN_BUNDLE);
     } else {
-      res.writeHead(404, { "Content-Type": "text/plain" });
+      res.writeHead(404, { "Content-Type": "text/plain", ...wafHeaders });
       res.end("Not Found");
     }
   });
 
   return new Promise((resolve) => {
     server.listen(port, host, () => {
-      console.log(`[FixtureServer] Running on http://${host}:${port}`);
+      console.log(`[FixtureServer] Running on http://${host}:${port}${wafType ? ` (WAF: ${wafType})` : ""}`);
       resolve({
         server,
         port,

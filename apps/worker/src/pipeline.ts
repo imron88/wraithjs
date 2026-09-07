@@ -5,6 +5,7 @@ import { enumeratePassiveSubdomains } from "./enumerator/sources/index.js";
 import { filterLiveHosts } from "./enumerator/liveFilter.js";
 import { fingerprintWaf, getAdaptiveDelayMs } from "./waf/wafFingerprint.js";
 import { crawlLiveHostJs } from "./crawler/staticCrawler.js";
+import { deepCrawlLiveHostJs } from "./crawler/deepCrawler.js";
 import { SourceMapResolver } from "./sourcemap/resolver.js";
 import { detectSecretsInAsset } from "./detector/secretDetector.js";
 import { extractEndpointsInAsset } from "./endpoints/extractor.js";
@@ -269,6 +270,7 @@ export async function runScanPipeline(scanId: string): Promise<void> {
   // Parse target domain and optional port
   let domain = targetValue.trim();
   let explicitPort: number | undefined;
+  let targetStartPath: string | undefined;
 
   // Handle IPv6 bracketed syntax e.g. [::1]:8080 or [::1] or http://[::1]:8080
   const ipv6BracketMatch = domain.match(/^\[([a-fA-F0-9:]+)\](?::(\d+))?$/);
@@ -283,6 +285,9 @@ export async function runScanPipeline(scanId: string): Promise<void> {
       domain = u.hostname.replace(/^\[|\]$/g, "");
       if (u.port) explicitPort = parseInt(u.port, 10);
       else explicitPort = u.protocol === "https:" ? 443 : 80;
+      if (u.pathname && u.pathname !== "/") {
+        targetStartPath = u.pathname;
+      }
     } catch {
       // fallback
     }
@@ -355,7 +360,8 @@ export async function runScanPipeline(scanId: string): Promise<void> {
       const probeRes = await fetch(`${host.protocol}://${hostForUrl}:${host.port}/`, {
         signal: AbortSignal.timeout(5000),
       });
-      hostWaf = fingerprintWaf(probeRes.headers);
+      const probeBody = await probeRes.text().catch(() => "");
+      hostWaf = fingerprintWaf(probeRes.headers, probeBody);
       if (hostWaf !== "None Detected") {
         detectedWafGlobal = hostWaf;
       }
@@ -376,18 +382,41 @@ export async function runScanPipeline(scanId: string): Promise<void> {
 
     // 4. Crawl JavaScript Assets
     const delayMs = getAdaptiveDelayMs(hostWaf, config.scanning.waf.requestDelayMs);
-    await logEvent(
-      scanId,
-      `Crawling JavaScript assets from ${host.hostname}:${host.port} (WAF: ${hostWaf}, delay: ${delayMs}ms)...`,
-      "crawl"
-    );
+    const isDeepCrawl = mode === "deep" || Boolean(modeConfig.deepCrawl);
 
-    const crawledAssets = await crawlLiveHostJs(host, {
-      maxJsUrls: modeConfig.maxJsUrls,
-      crawlDepth: config.scanning.caps.crawlDepth,
-      requestDelayMs: delayMs,
-      timeoutMs: config.scanning.caps.timeoutMs,
-    });
+    let crawledAssets: any[] = [];
+    if (isDeepCrawl) {
+      await logEvent(
+        scanId,
+        `Running Playwright deep dynamic crawl on ${host.hostname}:${host.port} (WAF: ${hostWaf}, delay: ${delayMs}ms, max: ${modeConfig.maxJsUrls} URLs)...`,
+        "crawl"
+      );
+
+      crawledAssets = await deepCrawlLiveHostJs(host, {
+        maxJsUrls: modeConfig.maxJsUrls,
+        crawlDepth: config.scanning.caps.crawlDepth,
+        requestDelayMs: delayMs,
+        timeoutMs: config.scanning.caps.timeoutMs,
+        startPath: targetStartPath,
+        onEvent: async (msg) => {
+          await logEvent(scanId, msg, "crawl");
+        },
+      });
+    } else {
+      await logEvent(
+        scanId,
+        `Crawling JavaScript assets from ${host.hostname}:${host.port} (WAF: ${hostWaf}, delay: ${delayMs}ms)...`,
+        "crawl"
+      );
+
+      crawledAssets = await crawlLiveHostJs(host, {
+        maxJsUrls: modeConfig.maxJsUrls,
+        crawlDepth: config.scanning.caps.crawlDepth,
+        requestDelayMs: delayMs,
+        timeoutMs: config.scanning.caps.timeoutMs,
+        startPath: targetStartPath,
+      });
+    }
 
     totalCrawledAssets += crawledAssets.length;
     await logEvent(

@@ -16,6 +16,7 @@ export interface CrawlOptions {
   crawlDepth?: number;
   requestDelayMs?: number;
   timeoutMs?: number;
+  startPath?: string;
 }
 
 export async function crawlLiveHostJs(
@@ -29,6 +30,7 @@ export async function crawlLiveHostJs(
     ? `[${host.hostname}]`
     : host.hostname;
   const baseUrl = `${host.protocol}://${hostForUrl}:${host.port}/`;
+  const targetUrl = options.startPath ? new URL(options.startPath, baseUrl).href : baseUrl;
 
   const crawledAssets: CrawledAsset[] = [];
   const visitedUrls = new Set<string>();
@@ -39,7 +41,7 @@ export async function crawlLiveHostJs(
   // 1. Fetch root page HTML
   let rootHtml = "";
   try {
-    const res = await fetch(baseUrl, {
+    const res = await fetch(targetUrl, {
       signal: AbortSignal.timeout(timeoutMs),
       headers: {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) WraithJS/2.0",
