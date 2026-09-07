@@ -1,5 +1,6 @@
+import crypto from "node:crypto";
 import { prisma } from "@wraithjs/db";
-import { loadConfig } from "@wraithjs/shared";
+import { loadConfig, encryptData } from "@wraithjs/shared";
 import { enumeratePassiveSubdomains } from "./enumerator/sources/index.js";
 import { filterLiveHosts } from "./enumerator/liveFilter.js";
 import { fingerprintWaf, getAdaptiveDelayMs } from "./waf/wafFingerprint.js";
@@ -46,6 +47,34 @@ async function logEvent(
   }
 }
 
+async function persistFinding(finding: any, assetId: string, scanId: string) {
+  let encryptedValue: string | null = null;
+  const rawToEncrypt = finding.rawValue;
+  if (rawToEncrypt) {
+    try {
+      const encKey = process.env.APP_ENCRYPTION_KEY || "wraithjs_local_dev_encryption_key_32_bytes_long_ok";
+      encryptedValue = encryptData(rawToEncrypt, encKey);
+    } catch (err) {
+      console.error(`[Scan ${scanId}] Failed to encrypt finding value:`, err);
+    }
+  }
+
+  await prisma.finding.create({
+    data: {
+      scanId,
+      assetId,
+      category: finding.category,
+      severity: finding.severity,
+      confidence: finding.confidence,
+      redactedValue: finding.redactedValue,
+      encryptedValue,
+      fileLine: finding.fileLine,
+      rawSnippet: finding.rawSnippet,
+      status: "active",
+    },
+  });
+}
+
 export async function runScanPipeline(scanId: string): Promise<void> {
   const config = loadConfig();
 
@@ -61,30 +90,212 @@ export async function runScanPipeline(scanId: string): Promise<void> {
   }
 
   const targetValue = scan.target.value;
+  const targetKind = scan.target.kind || "domain";
   const mode = (scan.mode || "domain") as "domain" | "deep" | "smart";
   const modeConfig = config.scanning.modes[mode] || config.scanning.modes.domain;
 
+  // =========================================================================
+  // Target Kind: FILE (Static Upload Analysis)
+  // =========================================================================
+  if (targetKind === "file") {
+    await logEvent(scanId, `Initializing static analysis of uploaded file: ${targetValue}`, "init");
+
+    let fileContent = "";
+    let fileName = targetValue;
+    let sourceMapContent: string | undefined;
+
+    if (scan.target.metadata) {
+      try {
+        const meta = JSON.parse(scan.target.metadata);
+        if (meta.content) fileContent = meta.content;
+        if (meta.filename) fileName = meta.filename;
+        if (meta.sourceMap) sourceMapContent = meta.sourceMap;
+      } catch {
+        fileContent = scan.target.metadata;
+      }
+    }
+
+    if (!fileContent) {
+      fileContent = targetValue;
+    }
+
+    const hostRecord = await prisma.host.create({
+      data: {
+        scanId,
+        hostname: "uploaded-file",
+        alive: true,
+        ip: "127.0.0.1",
+        wafFingerprint: "Local File",
+      },
+    });
+
+    const assetRecord = await prisma.asset.create({
+      data: {
+        hostId: hostRecord.id,
+        url: fileName,
+        contentHash: crypto.createHash("sha256").update(fileContent).digest("hex"),
+        hasSourceMap: Boolean(sourceMapContent),
+      },
+    });
+
+    let resolver: SourceMapResolver | null = null;
+    if (sourceMapContent) {
+      resolver = new SourceMapResolver(sourceMapContent);
+    }
+
+    await logEvent(scanId, `Running secret detection and endpoint extraction on file ${fileName}...`, "detect");
+
+    const secretFindings = detectSecretsInAsset(fileContent, fileName, resolver);
+    const endpointFindings = extractEndpointsInAsset(fileContent, fileName, resolver);
+    const allFindings = [...secretFindings, ...endpointFindings];
+
+    for (const finding of allFindings) {
+      await persistFinding(finding, assetRecord.id, scanId);
+    }
+
+    await prisma.scan.update({
+      where: { id: scanId },
+      data: {
+        status: "completed",
+        finishedAt: new Date(),
+        totalSubdomains: 0,
+        aliveSubdomains: 1,
+        jsFilesCrawled: 1,
+        findingsCount: allFindings.length,
+        wafFingerprint: "Local File",
+      },
+    });
+
+    await logEvent(
+      scanId,
+      `Scan finished successfully! ${allFindings.length} finding(s) discovered in uploaded file.`,
+      "done"
+    );
+    return;
+  }
+
+  // =========================================================================
+  // Target Kind: URL-LIST
+  // =========================================================================
+  if (targetKind === "url-list") {
+    await logEvent(scanId, `Initializing scan for URL list`, "init");
+
+    let urls: string[] = [];
+    if (scan.target.metadata) {
+      try {
+        const meta = JSON.parse(scan.target.metadata);
+        if (Array.isArray(meta.urls)) urls = meta.urls;
+      } catch {
+        // fallback
+      }
+    }
+    if (urls.length === 0) {
+      urls = targetValue.split(/[\r\n,]+/).map((u) => u.trim()).filter(Boolean);
+    }
+
+    let totalCrawled = 0;
+    let totalFindings = 0;
+
+    for (const rawUrl of urls) {
+      await assertNotCancelled(scanId);
+      try {
+        const u = new URL(rawUrl);
+        const hostRecord = await prisma.host.create({
+          data: {
+            scanId,
+            hostname: u.hostname,
+            alive: true,
+            ip: "127.0.0.1",
+            wafFingerprint: "Direct URL",
+          },
+        });
+
+        const res = await fetch(rawUrl, {
+          headers: { "User-Agent": "Mozilla/5.0 WraithJS/2.0" },
+          signal: AbortSignal.timeout(10000),
+        });
+
+        if (!res.ok) continue;
+
+        const content = await res.text();
+        const isJs = rawUrl.endsWith(".js") || res.headers.get("content-type")?.includes("javascript");
+
+        if (isJs) {
+          const assetRecord = await prisma.asset.create({
+            data: {
+              hostId: hostRecord.id,
+              url: rawUrl,
+              contentHash: crypto.createHash("sha256").update(content).digest("hex"),
+              hasSourceMap: false,
+            },
+          });
+          totalCrawled++;
+
+          const secrets = detectSecretsInAsset(content, rawUrl, null);
+          const endpoints = extractEndpointsInAsset(content, rawUrl, null);
+          const combined = [...secrets, ...endpoints];
+
+          for (const f of combined) {
+            await persistFinding(f, assetRecord.id, scanId);
+            totalFindings++;
+          }
+        }
+      } catch (err) {
+        console.warn(`[Scan ${scanId}] Error fetching URL ${rawUrl}:`, err);
+      }
+    }
+
+    await prisma.scan.update({
+      where: { id: scanId },
+      data: {
+        status: "completed",
+        finishedAt: new Date(),
+        totalSubdomains: 0,
+        aliveSubdomains: urls.length,
+        jsFilesCrawled: totalCrawled,
+        findingsCount: totalFindings,
+      },
+    });
+
+    await logEvent(scanId, `Scan completed! ${totalFindings} finding(s) discovered across URL list.`, "done");
+    return;
+  }
+
+  // =========================================================================
+  // Target Kind: DOMAIN (Standard, Ports, IPv6)
+  // =========================================================================
   await logEvent(scanId, `Initializing scan for target: ${targetValue} (mode: ${modeConfig.name})`, "init");
 
   // Parse target domain and optional port
   let domain = targetValue.trim();
   let explicitPort: number | undefined;
 
-  // If targetValue has protocol e.g. http://localhost:3099
-  if (domain.startsWith("http://") || domain.startsWith("https://")) {
+  // Handle IPv6 bracketed syntax e.g. [::1]:8080 or [::1] or http://[::1]:8080
+  const ipv6BracketMatch = domain.match(/^\[([a-fA-F0-9:]+)\](?::(\d+))?$/);
+  if (ipv6BracketMatch && ipv6BracketMatch[1]) {
+    domain = ipv6BracketMatch[1];
+    if (ipv6BracketMatch[2]) {
+      explicitPort = parseInt(ipv6BracketMatch[2], 10);
+    }
+  } else if (domain.startsWith("http://") || domain.startsWith("https://")) {
     try {
       const u = new URL(domain);
-      domain = u.hostname;
+      domain = u.hostname.replace(/^\[|\]$/g, "");
       if (u.port) explicitPort = parseInt(u.port, 10);
       else explicitPort = u.protocol === "https:" ? 443 : 80;
     } catch {
       // fallback
     }
   } else if (domain.includes(":")) {
-    const parts = domain.split(":");
-    domain = parts[0] || domain;
-    if (parts[1]) {
-      explicitPort = parseInt(parts[1], 10);
+    // Check if it's raw IPv6 (multiple colons)
+    if ((domain.match(/:/g) || []).length > 1) {
+      domain = domain.replace(/^\[|\]$/g, "");
+    } else {
+      const parts = domain.split(":");
+      domain = parts[0] || domain;
+      if (parts[1]) {
+        explicitPort = parseInt(parts[1], 10);
+      }
     }
   }
 
@@ -116,7 +327,7 @@ export async function runScanPipeline(scanId: string): Promise<void> {
   await logEvent(scanId, `Filtering candidate hostnames for live and responsive hosts...`, "filter");
   const liveHosts = await filterLiveHosts(candidates, {
     ports: candidatePorts,
-    ipv6Enabled: scan.target.ipv6Enabled,
+    ipv6Enabled: scan.target.ipv6Enabled || domain.includes(":"),
     maxSubdomains: config.scanning.caps.maxSubdomains,
     timeoutMs: 5000,
   });
@@ -136,8 +347,12 @@ export async function runScanPipeline(scanId: string): Promise<void> {
     await assertNotCancelled(scanId);
     // Probe WAF
     let hostWaf = "None Detected";
+    const hostForUrl = host.hostname.includes(":") && !host.hostname.startsWith("[")
+      ? `[${host.hostname}]`
+      : host.hostname;
+
     try {
-      const probeRes = await fetch(`${host.protocol}://${host.hostname}:${host.port}/`, {
+      const probeRes = await fetch(`${host.protocol}://${hostForUrl}:${host.port}/`, {
         signal: AbortSignal.timeout(5000),
       });
       hostWaf = fingerprintWaf(probeRes.headers);
@@ -212,19 +427,7 @@ export async function runScanPipeline(scanId: string): Promise<void> {
       const allFindings = [...secretFindings, ...endpointFindings];
 
       for (const finding of allFindings) {
-        await prisma.finding.create({
-          data: {
-            scanId,
-            assetId: assetRecord.id,
-            category: finding.category,
-            severity: finding.severity,
-            confidence: finding.confidence,
-            redactedValue: finding.redactedValue,
-            fileLine: finding.fileLine,
-            rawSnippet: finding.rawSnippet,
-            status: "active",
-          },
-        });
+        await persistFinding(finding, assetRecord.id, scanId);
         totalFindingsCount++;
       }
     }

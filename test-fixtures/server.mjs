@@ -29,10 +29,19 @@ const testSourceMap = JSON.stringify({
   mappings: ";AAAA;ACAA",
 });
 
-const DIRTY_BUNDLE = `function init(){console.log("App ready");}
+const DIRTY_BUNDLE_V1 = `function init(){console.log("App ready v1");}
 const stripeApiKey = "sk_live_51MTestStripeKeySecretLive998877";
 const awsAccessId = "AKIA2TESTSECRETKEY99";
 const googleApiKey = "AIzaSyDx1234567890abcdefghijklmnopqrstu";
+const clientSecretKey = "4d8f9a2b7c1e6f5d8a0c3b2e1f4a9d8c7e6b5a4f3";
+fetch("/internal/v2/admin/keys");
+//# sourceMappingURL=app.bundle.js.map
+`;
+
+const DIRTY_BUNDLE_V2 = `function init(){console.log("App ready v2");}
+const stripeApiKey = "sk_live_51MTestStripeKeySecretLive998877";
+const awsAccessId = "AKIA2TESTSECRETKEY99";
+const githubToken = "ghp_1234567890abcdefghijklmnopqrstuvwxyz";
 const clientSecretKey = "4d8f9a2b7c1e6f5d8a0c3b2e1f4a9d8c7e6b5a4f3";
 fetch("/internal/v2/admin/keys");
 //# sourceMappingURL=app.bundle.js.map
@@ -82,19 +91,30 @@ const CLEAN_HTML = `<!DOCTYPE html>
 </body>
 </html>`;
 
-export function createFixtureServer(port = 3099) {
+export function createFixtureServer(port = 3099, host = "0.0.0.0") {
+  let currentVersion = 1;
+
   const server = http.createServer((req, res) => {
     const url = req.url || "/";
+
+    if (url.startsWith("/set-version")) {
+      const vMatch = url.match(/v=(\d+)/);
+      if (vMatch) currentVersion = parseInt(vMatch[1], 10);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ version: currentVersion }));
+      return;
+    }
 
     if (url === "/" || url === "/index.html") {
       res.writeHead(200, { "Content-Type": "text/html" });
       res.end(DIRTY_HTML);
-    } else if (url === "/app.bundle.js") {
+    } else if (url.startsWith("/app.bundle.js") && !url.endsWith(".map")) {
+      const v = url.includes("v=2") ? 2 : currentVersion;
       res.writeHead(200, {
         "Content-Type": "application/javascript",
         "Server": "Wraith-Fixture-Server",
       });
-      res.end(DIRTY_BUNDLE);
+      res.end(v === 2 ? DIRTY_BUNDLE_V2 : DIRTY_BUNDLE_V1);
     } else if (url === "/app.bundle.js.map") {
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(testSourceMap);
@@ -111,11 +131,16 @@ export function createFixtureServer(port = 3099) {
   });
 
   return new Promise((resolve) => {
-    server.listen(port, "127.0.0.1", () => {
-      console.log(`[FixtureServer] Running on http://127.0.0.1:${port}`);
+    server.listen(port, host, () => {
+      console.log(`[FixtureServer] Running on http://${host}:${port}`);
       resolve({
         server,
         port,
+        host,
+        setVersion: (v) => {
+          currentVersion = v;
+        },
+        getVersion: () => currentVersion,
         close: () => new Promise((cb) => server.close(cb)),
       });
     });

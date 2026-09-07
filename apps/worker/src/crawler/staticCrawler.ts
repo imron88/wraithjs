@@ -25,7 +25,10 @@ export async function crawlLiveHostJs(
   const maxUrls = options.maxJsUrls ?? 500;
   const delayMs = options.requestDelayMs ?? 100;
   const timeoutMs = options.timeoutMs ?? 10000;
-  const baseUrl = `${host.protocol}://${host.hostname}:${host.port}/`;
+  const hostForUrl = host.hostname.includes(":") && !host.hostname.startsWith("[")
+    ? `[${host.hostname}]`
+    : host.hostname;
+  const baseUrl = `${host.protocol}://${hostForUrl}:${host.port}/`;
 
   const crawledAssets: CrawledAsset[] = [];
   const visitedUrls = new Set<string>();

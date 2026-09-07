@@ -21,6 +21,7 @@ model Target {
   kind               String    @default("domain") // "domain", "bulk", "file", "url-list"
   ports              String?   // comma-separated ports e.g. "80,443,8443"
   ipv6Enabled        Boolean   @default(false)
+  metadata           String?   // JSON payload for file upload, url lists, or custom port config
   isMonitored        Boolean   @default(false)
   monitoringInterval String?   // e.g. "24h", "12h"
   lastScannedAt      DateTime?
@@ -96,8 +97,9 @@ model Finding {
   category      String
   severity      String    // "critical", "high", "medium", "low", "info"
   confidence    String    // "high", "medium", "low"
-  redactedValue String
-  fileLine      String?   // e.g. "app.4f2c.js:1182"
+  redactedValue  String
+  encryptedValue String?
+  fileLine       String?   // e.g. "app.4f2c.js:1182"
   rawSnippet    String?
   status        String    @default("active") // "active", "ignored"
   ignoreReason  String?

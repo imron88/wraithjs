@@ -220,6 +220,15 @@ export function ScanDetailClient({
     }
   };
 
+  const handleReveal = async (findingId: string): Promise<string> => {
+    const res = await fetch(`/api/internal/findings/${findingId}/reveal`, {
+      method: "POST",
+    });
+    if (!res.ok) throw new Error("Failed to reveal secret");
+    const data = await res.json();
+    return data.revealed;
+  };
+
   const isTerminal = ["completed", "failed", "cancelled"].includes(scan.status);
 
   return (
@@ -464,7 +473,10 @@ export function ScanDetailClient({
                       {finding.category}
                     </td>
                     <td className="py-2.5 px-4 max-w-xs truncate">
-                      <RedactedValue redacted={finding.redactedValue} />
+                      <RedactedValue
+                        redacted={finding.redactedValue}
+                        onRevealRequest={() => handleReveal(finding.id)}
+                      />
                     </td>
                     <td className="py-2.5 px-4 text-slate-400 truncate max-w-xs text-[11px]">
                       {finding.fileLine || "—"}

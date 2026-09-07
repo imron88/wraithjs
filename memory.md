@@ -14,8 +14,8 @@ WraithJS is Ronak's free, offline, personal-use reproduction of the core capabil
 
 ## Current state
 
-- Status: **Phase 2 completed** — Real-time progress + New Scan UI complete (interactive `/scans/new` form, SSE `/api/internal/scans/[id]/events` stream, live `/scans/[scanId]` detail page with real-time stat cards, step visualizer, findings feed, collapsible `TerminalDrawer` with auto-scroll and copy, and scan cancellation endpoint). All Phase 2 DoD checks passing.
-- Next action: start Phase 3 (Findings UI + False-Positive Manager) per phases.md.
+- Status: **Phase 4 completed** — Scan History Center complete (target-grouped chronological timelines at `/history`, pre-calculated delta metrics, REST diff endpoint `/api/internal/scans/[id]/diff`, `DiffModal` for side-by-side inspection, and automated DoD verification). All Phase 4 DoD checks passing.
+- Next action: start Phase 5 (Smarter targeting: bulk, ports, IPv6, file/URL-list scanning) per phases.md.
 
 ## Standing decisions (don't relitigate without a reason)
 
@@ -113,4 +113,94 @@ WraithJS pivoted from a CLI-only tool to a **full web app on Next.js**, matching
   - Zero regression on Phase 0 and Phase 1 (`test-phase0-dod.mjs`, `test-phase1-dod.mjs`, and `npm run test --workspace=@wraithjs/shared` all passing 100%).
   - Both `@wraithjs/web` and `@wraithjs/worker` compile cleanly with zero TypeScript errors.
 - **Next**: Phase 3 (Findings UI + False-Positive Manager).
+
+## Phase 3 Completion — 2026-09-07
+
+- **Built**:
+  - `packages/db/prisma/schema.prisma`: Added `encryptedValue String?` to `model Finding` for at-rest AES-256-GCM secret storage, ensuring plaintext secrets are never stored while enabling per-finding deliberate reveal per Hard Gate Rule #4.
+  - `apps/worker/src/detector/secretDetector.ts`: Extended `DetectedFinding` with `rawValue?: string` across YAML rule pack and high-entropy scanner passes.
+  - `apps/worker/src/pipeline.ts`: Encrypted raw secret values via `encryptData()` using `APP_ENCRYPTION_KEY` and persisted `encryptedValue` on `Finding` rows.
+  - `apps/web/app/api/internal/findings/route.ts`: Findings query API with multi-dimensional filtering (`status`: active/ignored/all, `severity`, `category`, `search`, `scanId`, `targetId`, pagination), computing aggregate counts (total, active, ignored, critical, high) without ever exposing `encryptedValue` in lists.
+  - `apps/web/app/api/internal/findings/[id]/reveal/route.ts`: Authenticated endpoint decrypting `encryptedValue` via `decryptData()` for a specific requested finding, strictly honoring Rule #4 (no bulk reveal).
+  - `apps/web/app/api/internal/findings/[id]/ignore/route.ts`: Endpoint updating finding `status = "ignored"`, tracking `ignoreReason` and `ignoredAt` timestamp.
+  - `apps/web/app/api/internal/findings/[id]/restore/route.ts`: Endpoint restoring an ignored finding back to `status = "active"` and clearing ignore metadata.
+  - `apps/web/app/api/findings/...`: Direct aliases for all findings routes.
+  - `apps/web/components/findings/IgnoreModal.tsx`: Accessible modal dialog with preset ignore reasons ("Known False Positive", "Test / Example Value", "Accepted Risk", "Boilerplate / Third-party Library", "Other") and freeform notes.
+  - `apps/web/components/findings/FindingDetailModal.tsx`: Comprehensive finding inspector modal displaying severity, confidence, target, file/line location, monospace context snippet (`rawSnippet`), click-to-reveal secret display, and ignore/restore action buttons.
+  - `apps/web/app/(dashboard)/findings/page.tsx` & `FindingsClient.tsx`: Full interactive False-Positive Manager dashboard with 4 summary metric cards, status tabs (`Active Findings`, `Ignored / False Positives`, `All Records`), search bar, severity and category dropdown filters, and table with `<SeverityBadge>`, `<RedactedValue>` (per-row reveal), Ignore, Restore, and Inspect actions.
+  - `apps/web/app/(dashboard)/scans/[scanId]/ScanDetailClient.tsx`: Connected `onRevealRequest` to `/api/internal/findings/[id]/reveal` directly in the live scan findings preview.
+  - `test-phase3-dod.mjs`: Complete automated Definition of Done test suite.
+- **Verification Results**:
+  - `test-phase3-dod.mjs` passed 8/8 test phases:
+    1. Local fixture HTTP server started on port 3099.
+    2. Admin authenticated with signed session cookie.
+    3. Launched scan against fixture -> Worker completed scan and produced 4 findings.
+    4. Verified default redaction on `GET /api/internal/findings`: all values masked with asterisks; zero raw secrets or encrypted values leaked in list API.
+    5. Tested per-finding reveal on Stripe (`sk_live_51MTestStripeKeySecretLive998877`) and AWS (`AKIA2TESTSECRETKEY99`) findings -> accurately decrypted; unauthenticated requests blocked with 401.
+    6. Tested Ignore action with custom reason note -> finding status updated to `ignored`, removed from active view, and correctly surfaced in ignored filter.
+    7. Tested Restore action -> finding successfully restored to `active` status and returned to active view.
+    8. Verified `/findings` UI dashboard page and interactive filter components rendered with HTTP 200.
+  - Regression verification passing 100%: `test-phase0-dod.mjs`, `test-phase1-dod.mjs`, `test-phase2-dod.mjs`, and `npm run test --workspace=@wraithjs/shared`.
+  - Both `@wraithjs/web` and `@wraithjs/worker` compile cleanly with zero TypeScript errors.
+- **Next**: Phase 4 (Scan History Center).
+
+## Phase 4 Completion — 2026-09-07
+
+- **Built**:
+  - `packages/shared/src/diff.ts`: Fingerprint generator (`computeFindingFingerprint`) based on `category + location/fileLine + redactedValue` and diff engine (`computeScanDiff`) calculating `newFindings`, `resolvedFindings`, `unchangedFindings`, and delta counts.
+  - `packages/shared/src/diff.test.ts`: Automated unit tests verifying consistent fingerprinting, delta calculation, and initial baseline handling.
+  - `apps/web/app/api/internal/history/route.ts`: Target-grouped scan history and chronological timeline API with pre-calculated delta metrics per scan against its immediate completed predecessor.
+  - `apps/web/app/api/internal/scans/[id]/diff/route.ts`: Dedicated regression diff API comparing scan `[id]` against its predecessor or an arbitrary target scan. Strictly conforms to Hard Gate Rule #4 by omitting `encryptedValue`.
+  - `apps/web/app/api/history/route.ts` & `apps/web/app/api/scans/[id]/diff/route.ts`: Public API aliases.
+  - `apps/web/components/history/DiffModal.tsx`: Side-by-side inspection dialog with comparison overview, tabs for `New Findings (+N)`, `Resolved Findings (-M)`, and `Unchanged (K)`, finding cards with `<SeverityBadge>`, source locations, `<RedactedValue>`, and context snippets.
+  - `apps/web/app/(dashboard)/history/page.tsx` & `HistoryClient.tsx`: Full interactive Scan History & Regression Center dashboard with 4 KPI summary cards, target search/filter dropdowns, grouped target timelines, duration indicators, dynamic diff pills (`Initial Baseline`, `+N New`, `-M Resolved`, `Unchanged`), "Diff" inspection action, and quick re-scan triggers.
+  - `test-fixtures/server.mjs`: Added dynamic versioning (`v1` baseline vs `v2` mutated bundle with +1 GitHub token and -1 Google API key).
+  - `apps/worker/src/detector/secretDetector.ts`: Enhanced secret detection to avoid duplicate findings when a token matches both a specific rule pattern and the Shannon entropy scanner.
+  - `test-phase4-dod.mjs`: Complete automated Definition of Done verification test suite.
+- **Verification Results**:
+  - `test-phase4-dod.mjs` passed 8/8 test phases:
+    1. Local fixture HTTP server started on port 3095 with Version 1.
+    2. Admin authenticated with signed session cookie.
+    3. Launched Scan #1 (Baseline) -> Completed with 4 findings.
+    4. Verified `GET /api/internal/history`: Scan #1 recorded as baseline (`isBaseline: true`, `newCount: 4`, `resolvedCount: 0`).
+    5. Mutated fixture to Version 2 (+GitHub Token, -Google API Key).
+    6. Launched Scan #2 on the same target -> Completed with 4 findings.
+    7. Verified `GET /api/internal/scans/[id]/diff`: Exact diff confirmed (`delta: { newCount: 1, resolvedCount: 1, unchangedCount: 3 }`, `newFindings[0]` is GitHub token, `resolvedFindings[0]` is Google key).
+    8. Verified `/history` UI page and public API aliases rendered with HTTP 200.
+  - Regression verification passing 100%: `test-phase0-dod.mjs`, `test-phase1-dod.mjs`, `test-phase2-dod.mjs`, `test-phase3-dod.mjs`, and `npm run test --workspace=@wraithjs/shared` (10/10 tests).
+  - Both `@wraithjs/web` and `@wraithjs/worker` compile cleanly with zero TypeScript errors.
+  - Visual verification captured via browser subagent (`phase4_history_page_overview` and `phase4_history_diffmodal`).
+- **Next**: Phase 5 (Smarter targeting: bulk, ports, IPv6, file/URL-list scanning).
+
+## Phase 5 Completion — 2026-09-07
+
+- **Built**:
+  - `packages/db/prisma/schema.prisma`: Added `metadata String?` to `model Target` for structured file upload contents, URL list items, and port metadata.
+  - `apps/worker/src/pipeline.ts`:
+    - Integrated `targetKind === "file"` offline static analysis: analyzes uploaded source code without DNS lookups, resolves source maps, runs secret/endpoint scanners, and records findings directly.
+    - Integrated `targetKind === "url-list"` pipeline: iterates URL array or newline-delimited lists and crawls/scans targets.
+    - Enhanced domain targeting to support custom port arrays (e.g. `127.0.0.1:3093`) and bracketed IPv6 URLs (e.g. `[::1]:port`).
+  - `apps/worker/src/enumerator/liveFilter.ts`: Added IPv6 recognition (`cleanHost === "::1"`, multi-colon raw IPv6) and bracketed IPv6 formatting (`[::1]:port`).
+  - `apps/worker/src/enumerator/sources/index.ts`: Fixed `cleanDomain` and `isLocalOrPrivate` parsing to safely handle IPv6 addresses containing multiple colons.
+  - `apps/worker/src/crawler/staticCrawler.ts`: Bracketed IPv6 hostnames in base URLs to prevent fetch URI malformation errors.
+  - `apps/worker/src/detector/secretDetector.ts`: De-duplicated generic Shannon entropy detections when token matches a specific high-confidence rule pattern (e.g. GitHub PAT).
+  - `apps/web/app/api/internal/scans/route.ts`:
+    - Added `targetKind: "bulk"` supporting batch submissions (capped at 50 targets), creating individual scan & job rows for queue dispatch.
+    - Added `targetKind: "file"` supporting direct source code upload and offline static scanning.
+    - Added `targetKind: "url-list"` supporting newline-delimited or JSON URL lists.
+  - `apps/web/app/(dashboard)/scans/new/page.tsx`: Full intake tab switcher (`Single Domain`, `Bulk Targets` with multi-line textarea and counter badge, `File Upload` drag & drop dropzone, and `URL List`) with collapsible Advanced Probing Options (custom ports input and IPv6 toggle).
+  - `test-phase5-dod.mjs`: Automated Definition of Done verification test suite.
+- **Verification Results**:
+  - `test-phase5-dod.mjs` passed 6/6 test phases:
+    1. Admin authenticated with signed session cookie.
+    2. Custom-port target `127.0.0.1:3093` verified (1 live host on port 3093, 4 findings discovered).
+    3. IPv6 target `[::1]:3092` verified (bracketed IPv6 formatting, scan completed with 4 findings).
+    4. Direct file upload (`.js` bundle) verified (0 DNS queries, 1 asset crawled, 3 findings detected with default redaction).
+    5. Bulk target batch (2 targets) verified (both scans queued, claimed by worker, and completed).
+    6. `/scans/new` UI page verified with all intake options and advanced options rendered.
+  - Regression verification passing 100%: `test-phase0-dod.mjs`, `test-phase1-dod.mjs`, `test-phase2-dod.mjs`, `test-phase3-dod.mjs`, `test-phase4-dod.mjs`, and `npm run test --workspace=@wraithjs/shared` (10/10 tests).
+  - Visual verification captured via browser subagent (`phase5_new_scan_intake_options_1788798018198.png` and recording `phase5_new_scan_demo_1788797689757.webp`).
+- **Next**: Phase 6 (Deep Scan + WAF fingerprinting).
+
+
 

@@ -10,6 +10,7 @@ export interface DetectedFinding {
   severity: "critical" | "high" | "medium" | "low" | "info";
   confidence: "high" | "medium" | "low";
   redactedValue: string;
+  rawValue?: string;
   fileLine: string;
   rawSnippet: string;
   ruleId?: string;
@@ -61,6 +62,8 @@ export function detectSecretsInAsset(
     return { line, col };
   }
 
+  const seenRawSecrets = new Set<string>();
+
   // 1. Evaluate YAML Rule Pack
   for (const rule of rules) {
     if (!rule.compiledRegex) continue;
@@ -100,11 +103,13 @@ export function detectSecretsInAsset(
 
       if (!seenKeys.has(dedupeKey)) {
         seenKeys.add(dedupeKey);
+        seenRawSecrets.add(secret);
         findings.push({
           category: rule.category,
           severity: rule.severity,
           confidence: rule.confidence,
           redactedValue: redacted,
+          rawValue: secret,
           fileLine,
           rawSnippet: finalSnippet,
           ruleId: rule.id,
@@ -116,6 +121,14 @@ export function detectSecretsInAsset(
   // 2. High-Entropy Scan
   const entropyCandidates = scanHighEntropyStrings(content);
   for (const cand of entropyCandidates) {
+    // Skip if this token was already identified by a specific rule pattern
+    const isAlreadyCovered = Array.from(seenRawSecrets).some(
+      (s) => cand.raw === s || cand.raw.includes(s) || s.includes(cand.raw)
+    );
+    if (isAlreadyCovered) {
+      continue;
+    }
+
     const lineContent = lines[cand.line - 1] || "";
     const rawSnippet = lineContent.slice(Math.max(0, cand.col - 30), Math.min(lineContent.length, cand.col + cand.raw.length + 30)).trim();
 
@@ -144,6 +157,7 @@ export function detectSecretsInAsset(
         severity: "medium",
         confidence: cand.confidence,
         redactedValue: redacted,
+        rawValue: cand.raw,
         fileLine,
         rawSnippet: finalSnippet,
       });

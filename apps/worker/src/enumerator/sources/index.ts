@@ -3,11 +3,14 @@ import { CandidateHost } from "../types.js";
 const TIMEOUT_MS = 5000;
 
 function isLocalOrPrivate(domain: string): boolean {
-  const clean = (domain.split(":")[0] || "").toLowerCase();
+  const unbracketed = domain.replace(/^\[|\]$/g, "").trim().toLowerCase();
+  if (unbracketed === "::1" || (unbracketed.match(/:/g) || []).length > 1) {
+    return true;
+  }
+  const clean = (unbracketed.split(":")[0] || "").toLowerCase();
   if (
     clean === "localhost" ||
     clean === "127.0.0.1" ||
-    clean === "::1" ||
     clean.endsWith(".local") ||
     clean.endsWith(".test") ||
     clean.endsWith(".example") ||
@@ -229,7 +232,9 @@ async function fetchArchiveOrg(domain: string): Promise<string[]> {
 }
 
 export async function enumeratePassiveSubdomains(domain: string): Promise<CandidateHost[]> {
-  const cleanDomain = (domain.split(":")[0] || "").toLowerCase();
+  const unbracketed = domain.replace(/^\[|\]$/g, "").trim().toLowerCase();
+  const isIpv6 = unbracketed === "::1" || (unbracketed.match(/:/g) || []).length > 1;
+  const cleanDomain = isIpv6 ? unbracketed : (unbracketed.split(":")[0] || "").toLowerCase();
   const results: CandidateHost[] = [];
   const seen = new Set<string>();
 

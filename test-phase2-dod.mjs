@@ -3,7 +3,7 @@ import { prisma } from "@wraithjs/db";
 import { processNextJob } from "./apps/worker/dist/index.js";
 import { createFixtureServer } from "./test-fixtures/server.mjs";
 
-const WEB_PORT = 3006;
+const WEB_PORT = 3007;
 const BASE_URL = `http://localhost:${WEB_PORT}`;
 const FIXTURE_PORT = 3099;
 
