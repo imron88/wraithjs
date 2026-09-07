@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { prisma } from "@wraithjs/db";
-import { loadConfig, encryptData } from "@wraithjs/shared";
+import { loadConfig, encryptData, computeScanDiff } from "@wraithjs/shared";
 import { enumeratePassiveSubdomains } from "./enumerator/sources/index.js";
 import { filterLiveHosts } from "./enumerator/liveFilter.js";
 import { fingerprintWaf, getAdaptiveDelayMs } from "./waf/wafFingerprint.js";
@@ -45,6 +45,78 @@ async function logEvent(
     console.log(`[Scan ${scanId}][${step || "general"}] ${message}`);
   } catch (err) {
     console.error(`[Scan ${scanId}] Failed to log event:`, err);
+  }
+}
+
+async function finalizeScanCompletion(scanId: string, targetId: string): Promise<void> {
+  try {
+    const target = await prisma.target.findUnique({
+      where: { id: targetId },
+    });
+    if (!target) return;
+
+    // Find the immediately preceding completed scan for this target
+    const prevScan = await prisma.scan.findFirst({
+      where: {
+        targetId,
+        id: { not: scanId },
+        status: "completed",
+      },
+      orderBy: { finishedAt: "desc" },
+      include: { findings: true },
+    });
+
+    const currentScan = await prisma.scan.findUnique({
+      where: { id: scanId },
+      include: { findings: true },
+    });
+
+    if (!currentScan) return;
+
+    if (prevScan) {
+      const diff = computeScanDiff(prevScan.findings, currentScan.findings);
+      await prisma.target.update({
+        where: { id: targetId },
+        data: {
+          lastScannedAt: new Date(),
+          lastDiffNewCount: diff.delta.newCount,
+          lastDiffResolvedCount: diff.delta.resolvedCount,
+        },
+      });
+
+      await logEvent(
+        scanId,
+        `Attack surface diff computed vs run ${prevScan.id.slice(-6)}: +${diff.delta.newCount} new, -${diff.delta.resolvedCount} resolved, ${diff.delta.unchangedCount} unchanged.`,
+        "monitor"
+      );
+
+      if (diff.delta.newCount > 0) {
+        await logEvent(
+          scanId,
+          `⚠️ NEW FINDINGS ALERT: ${diff.delta.newCount} newly exposed secret/endpoint finding(s) detected!`,
+          "monitor",
+          "warn"
+        );
+      }
+    } else {
+      // First baseline scan
+      await prisma.target.update({
+        where: { id: targetId },
+        data: {
+          lastScannedAt: new Date(),
+          lastDiffNewCount: 0,
+          lastDiffResolvedCount: 0,
+        },
+      });
+
+      await logEvent(
+        scanId,
+        `Baseline established for target ${target.value} with ${currentScan.findings.length} initial finding(s).`,
+        "monitor"
+      );
+    }
+  } catch (err) {
+    console.error(`[Scan ${scanId}] Error in finalizeScanCompletion:`, err);
   }
 }
 
@@ -172,6 +244,7 @@ export async function runScanPipeline(scanId: string): Promise<void> {
       `Scan finished successfully! ${allFindings.length} finding(s) discovered in uploaded file.`,
       "done"
     );
+    await finalizeScanCompletion(scanId, scan.targetId);
     return;
   }
 
@@ -259,6 +332,7 @@ export async function runScanPipeline(scanId: string): Promise<void> {
     });
 
     await logEvent(scanId, `Scan completed! ${totalFindings} finding(s) discovered across URL list.`, "done");
+    await finalizeScanCompletion(scanId, scan.targetId);
     return;
   }
 
@@ -482,4 +556,5 @@ export async function runScanPipeline(scanId: string): Promise<void> {
     `Scan finished successfully! ${totalFindingsCount} finding(s) discovered across ${totalCrawledAssets} asset(s).`,
     "done"
   );
+  await finalizeScanCompletion(scanId, scan.targetId);
 }

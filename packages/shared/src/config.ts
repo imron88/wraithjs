@@ -91,3 +91,33 @@ export function loadConfig(configPath?: string): WraithConfig {
 
   return DEFAULT_CONFIG;
 }
+
+/**
+ * Parses an interval string (e.g. "1h", "6h", "12h", "24h", "7d", "30m") into a future Date.
+ */
+export function calculateNextRun(intervalStr?: string | null, baseDate: Date = new Date()): Date {
+  const defaultMs = 24 * 60 * 60 * 1000; // 24 hours
+  if (!intervalStr) {
+    return new Date(baseDate.getTime() + defaultMs);
+  }
+
+  const trimmed = intervalStr.trim().toLowerCase();
+  const match = trimmed.match(/^(\d+)\s*([mhd])$/);
+  if (!match) {
+    return new Date(baseDate.getTime() + defaultMs);
+  }
+
+  const value = parseInt(match[1]!, 10);
+  const unit = match[2]!;
+
+  let multiplier = 1000;
+  if (unit === "m") {
+    multiplier = 60 * 1000;
+  } else if (unit === "h") {
+    multiplier = 60 * 60 * 1000;
+  } else if (unit === "d") {
+    multiplier = 24 * 60 * 60 * 1000;
+  }
+
+  return new Date(baseDate.getTime() + value * multiplier);
+}

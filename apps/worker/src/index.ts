@@ -3,6 +3,7 @@ import { prisma } from "@wraithjs/db";
 import { loadConfig } from "@wraithjs/shared";
 import { loadDetectionRules } from "@wraithjs/rules";
 import { processNextJob } from "./queue/jobRunner.js";
+import { checkAndQueueMonitoredScans, calculateNextRun } from "./scheduler/monitorScheduler.js";
 
 dotenv.config();
 
@@ -32,6 +33,9 @@ async function pollJobs() {
   while (isRunning) {
     try {
       await updateHeartbeat();
+
+      // Check and queue any scheduled monitored target scans due
+      await checkAndQueueMonitoredScans();
 
       // Attempt to claim and process next pending job
       const processed = await processNextJob();
@@ -70,4 +74,4 @@ if (isDirectRun) {
   });
 }
 
-export { processNextJob, updateHeartbeat };
+export { processNextJob, updateHeartbeat, checkAndQueueMonitoredScans, calculateNextRun };

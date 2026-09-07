@@ -257,6 +257,43 @@ WraithJS pivoted from a CLI-only tool to a **full web app on Next.js**, matching
     - Video Recording: `phase7_reports_demo_1788800023769.webp`
 - **Next**: Phase 8 (Attack Surface Monitoring).
 
+## Phase 8 Completion — 2026-09-07
+
+- **Built**:
+  - `packages/db/prisma/schema.prisma`: Added `nextRunAt`, `monitoringMode`, `lastDiffNewCount`, and `lastDiffResolvedCount` to `model Target`. Synchronized via `prisma db push` and `prisma generate`.
+  - `packages/shared/src/config.ts`: Added `calculateNextRun(intervalStr, baseDate)` parsing `"1h"`, `"6h"`, `"12h"`, `"24h"`, `"7d"`, `"30m"` into future Date timestamps.
+  - `apps/worker/src/scheduler/monitorScheduler.ts`: Autonomous background scheduler inspecting due targets (`isMonitored: true`, `nextRunAt <= now()`), avoiding duplicate concurrent runs, creating Scan + Job records, and advancing `nextRunAt`.
+  - `apps/worker/src/pipeline.ts`: Integrated `finalizeScanCompletion` to automatically calculate finding deltas via `computeScanDiff` between consecutive completed runs on the same target, persisting `lastDiffNewCount` & `lastDiffResolvedCount` on `Target`, and logging delta audit events.
+  - `apps/worker/src/index.ts`: Wired `checkAndQueueMonitoredScans` into the main worker poll loop during idle cycles; exported scheduler functions for deterministic testing.
+  - `apps/web/app/api/internal/monitoring/route.ts`:
+    - `GET`: Returns list of monitored targets, latest scan metadata, and delta counts.
+    - `POST`: Registers a target for monitoring with schedule interval and scan mode; optionally initiates an immediate baseline scan.
+  - `apps/web/app/api/internal/monitoring/[id]/route.ts`: `PATCH` to update schedule/mode or toggle pause/resume; `DELETE` to untrack target from monitoring.
+  - `apps/web/app/api/internal/monitoring/[id]/trigger/route.ts`: `POST` ("Check Now" action) immediately queues a new scan and prevents concurrent duplicates (HTTP 409).
+  - Public route aliases: `apps/web/app/api/monitoring/route.ts`, `[id]/route.ts`, and `[id]/trigger/route.ts`.
+  - `apps/web/app/(dashboard)/monitoring/MonitoringClient.tsx` & `page.tsx`: Interactive monitoring control room with executive KPI cards, search/filter controls, Add Target modal, target status cards with next-run countdowns, manual trigger buttons, and side-by-side regression `DiffModal` integration.
+  - `test-phase8-dod.mjs`: Automated Definition of Done verification test suite.
+- **Verification Results**:
+  - `test-phase8-dod.mjs` passed 9/9 test phases:
+    1. Authenticated successfully with signed session cookie.
+    2. Started fixture server v1 at port 3088.
+    3. Registered monitored target with 24h schedule and initiated baseline scan.
+    4. Processed baseline scan in worker; verified 4 findings and `lastDiffNewCount === 0`.
+    5. Mutated fixture server to Version 2 (+GitHub Token, -Google Key).
+    6. Verified scheduler automatically detected expired schedule, queued scan, and advanced `nextRunAt`.
+    7. Processed scheduled scan; verified automated diff computation (`+1 New`, `-1 Resolved`) on target.
+    8. Verified `GET /api/internal/monitoring` returned accurate deltas and scan lineage.
+    9. Verified `GET /monitoring` dashboard HTML rendered successfully, pause/resume functioned, manual "Check Now" triggered scan and rejected concurrent duplicates (HTTP 409), and public API aliases passed.
+  - Regression verification passing 100%: `test-phase0-dod.mjs`, `test-phase1-dod.mjs`, `test-phase2-dod.mjs`, `test-phase3-dod.mjs`, `test-phase4-dod.mjs`, `test-phase5-dod.mjs`, `test-phase6-dod.mjs`, `test-phase7-dod.mjs`, and `npm run test --workspace=@wraithjs/shared` (10/10 tests).
+  - Both `@wraithjs/web` and `@wraithjs/worker` compile cleanly with zero TypeScript errors.
+  - Visual verification captured via browser subagent:
+    - Monitoring Overview: `monitoring_overview_1788800732028.png`
+    - Add Target Modal: `add_target_modal_1788800757409.png`
+    - DiffModal Delta View: `diff_modal_delta_1788800894448.png`
+    - Video Recording: `phase8_monitoring_demo_1788800673667.webp`
+- **Next**: Phase 9 (AI integration: Ollama, OpenAI, Anthropic, Gemini, Grok, OpenRouter, BYO key encrypted at rest, per-finding report analysis, Ghost AI mode).
+
+
 
 
 

@@ -22,11 +22,15 @@ model Target {
   ports              String?   // comma-separated ports e.g. "80,443,8443"
   ipv6Enabled        Boolean   @default(false)
   metadata           String?   // JSON payload for file upload, url lists, or custom port config
-  isMonitored        Boolean   @default(false)
-  monitoringInterval String?   // e.g. "24h", "12h"
-  lastScannedAt      DateTime?
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
+  isMonitored           Boolean   @default(false)
+  monitoringInterval    String?   // e.g. "24h", "12h"
+  monitoringMode        String    @default("domain") // "domain", "deep"
+  nextRunAt             DateTime?
+  lastDiffNewCount      Int       @default(0)
+  lastDiffResolvedCount Int       @default(0)
+  lastScannedAt         DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
 
   scans Scan[]
 }
