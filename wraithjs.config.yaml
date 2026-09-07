@@ -1,19 +1,45 @@
-# WraithJS Configuration File
-# All configuration values can be overridden via environment variables
+# ==============================================================================
+# WraithJS — System Configuration
+# ==============================================================================
+# This configuration file defines default runtime parameters, scan limits,
+# rate limits, WAF evasion-safe request pacing, and AI triage options.
+# All values can be overridden via environment variables.
+# ==============================================================================
 
 app:
+  # Application identity and version
   name: "WraithJS"
   version: "2.0.0"
+
+  # Default binding port and host interface for web dashboard
+  # Override: PORT (e.g. 3000), HOST (e.g. "0.0.0.0")
   port: 3000
   host: "0.0.0.0"
 
+# ------------------------------------------------------------------------------
+# Scan Engine Limits & Operational Presets
+# ------------------------------------------------------------------------------
 scanning:
   caps:
+    # Maximum passive subdomains to resolve and evaluate per target
     maxSubdomains: 200
+
+    # Upper bound on JavaScript assets crawled and analyzed per scan
     maxJsUrls: 5000
+
+    # Maximum targets that can be submitted in a single bulk batch
     maxBulkTargets: 50
+
+    # Recursive crawling link depth for discovering client-side scripts
     crawlDepth: 3
+
+    # Global HTTP request timeout per asset fetch (in milliseconds)
     timeoutMs: 30000
+
+  # Scan Mode Presets:
+  # - domain: Fast sweep of passive subdomains and root JS assets
+  # - smart: Balanced sweep prioritizing high-value auth/admin endpoints
+  # - deep: Playwright headless crawl catching lazy-loaded imports and runtime chunks
   modes:
     domain:
       name: "Domain Scan"
@@ -30,15 +56,34 @@ scanning:
       description: "Exhaustive recursive crawl + JS analysis + dynamic imports + hidden endpoint mapping"
       maxJsUrls: 5000
       deepCrawl: true
+
+  # WAF Pacing & Polite Request Behavior (Hard Gate Rule #2 compliant)
+  # WraithJS uses polite pacing and standard non-deceptive headers to prevent
+  # legitimate security testing from tripping false-positive rate blocks.
+  # Explicitly does NOT perform malicious signature evasion or rule bypass.
   waf:
     requestDelayMs: 250
     headerRotation: true
 
+# ------------------------------------------------------------------------------
+# REST API v1 Rate Limiting (Hard Gate Rule #9)
+# ------------------------------------------------------------------------------
+# Server-enforced sliding-window rate limits per API key (wrth_...)
+# Exceeding these thresholds returns HTTP 429 Too Many Requests with Retry-After.
 rateLimits:
   apiV1:
+    # Allowed requests per 60-second sliding window
     requestsPerMinute: 60
+
+    # Allowed requests per 24-hour sliding window
     requestsPerDay: 1000
 
+# ------------------------------------------------------------------------------
+# AI Triage & Analysis Defaults (Hard Gate Rules #11 & #12: strictly additive)
+# ------------------------------------------------------------------------------
+# Core scanning works 100% offline with zero external AI accounts required.
+# If configured in Settings, findings can optionally be triaged via local Ollama
+# or cloud providers (OpenAI, Anthropic, Gemini, Grok, OpenRouter).
 ai:
   defaultProvider: "ollama"
   ollama:

@@ -14,8 +14,8 @@ WraithJS is Ronak's free, offline, personal-use reproduction of the core capabil
 
 ## Current state
 
-- Status: **Phase 4 completed** — Scan History Center complete (target-grouped chronological timelines at `/history`, pre-calculated delta metrics, REST diff endpoint `/api/internal/scans/[id]/diff`, `DiffModal` for side-by-side inspection, and automated DoD verification). All Phase 4 DoD checks passing.
-- Next action: start Phase 5 (Smarter targeting: bulk, ports, IPv6, file/URL-list scanning) per phases.md.
+- Status: **Phase 12 completed** — Polish, Documentation, Containerization, and Security Hardening complete. All 13 phases (Phases 0 through 12) have met their Definitions of Done. Full E2E suite passes 11/11 tests in `test-phase12-dod.mjs`.
+- Next action: Project complete. Ready for production deployment via `docker compose up`.
 
 ## Standing decisions (don't relitigate without a reason)
 
@@ -375,3 +375,39 @@ WraithJS pivoted from a CLI-only tool to a **full web app on Next.js**, matching
     - Video recording: `phase11_webhooks_demo_1788812888078.webp`
     - Screenshot: `slack_integrations_card_1788813129839.png`
 - **Next**: Phase 12 (Polish & deployment: README with `docker compose up`, `wraithjs.config.yaml` inline docs, security-hardening pass).
+
+## Phase 12 Completion — 2026-09-08
+
+- **Built**:
+  - `README.md`: Comprehensive production documentation covering single-command `docker compose up` deployment, architecture diagram, scan modes, CLI quickstart, REST API v1 endpoints with curl examples, configuration reference, and security posture.
+  - `wraithjs.config.yaml`: Fully documented inline reference detailing scan defaults, max JS URLs, WAF request pacing, sliding-window rate limits, and AI provider parameters.
+  - `.env.example`: Production-ready environment template with complete documentation for database path, application ports, Argon2id admin credentials, and OpenSSL commands for generating 32-byte hexadecimal cryptographic keys (`SESSION_SECRET`, `APP_ENCRYPTION_KEY`).
+  - `docker-entrypoint.sh`: Resilient container entrypoint with automated database initialization (`prisma db push`), automatic admin user seeding on fresh persistent volumes, and dynamic service launching for both web and worker containers.
+  - `apps/web/Dockerfile` & `apps/worker/Dockerfile`: Production multi-stage Dockerfiles upgraded to `node:22-bookworm-slim` with system libraries for headless Chromium (`libnss3`, `libatk1.0-0`, `libcups2`, `libxcomposite1`, `libxdamage1`, `libxrandr2`, `libgbm1`, `libpango-1.0-0`, etc.) ensuring deep crawling and PDF generation run out-of-the-box in Linux containers.
+  - `docker-compose.yml`: Hardened Docker Compose configuration connecting `web` (port 3000) and `worker` via persistent data volume (`wraithjs-data`) with health checks, proper restart policies, and environment fallbacks.
+  - `apps/web/next.config.ts`: Enterprise HTTP security headers pass configured via `headers()`:
+    - `Strict-Transport-Security: max-age=63072000; includeSubDomains; preload`
+    - `X-Frame-Options: DENY` (anti-clickjacking)
+    - `X-Content-Type-Options: nosniff` (MIME sniffing defense)
+    - `Referrer-Policy: strict-origin-when-cross-origin`
+    - `Permissions-Policy: camera=(), microphone=(), geolocation=()`
+    - `X-DNS-Prefetch-Control: on`
+  - `npm audit`: Executed root dependency vulnerability audit; fixed non-breaking packages.
+  - `test-phase12-dod.mjs`: Complete 11-step end-to-end Definition of Done verification suite asserting:
+    1. Single-command containerization readiness (Dockerfiles, compose, entrypoint).
+    2. Inline documentation completeness (`wraithjs.config.yaml`, `.env.example`, `README.md`).
+    3. HTTP security headers verification on `/` and `/login`.
+    4. Admin authentication with Argon2id and session token verification (Rule #6).
+    5. Rule #7 verification: One-time plaintext secret reveal for API keys and webhooks.
+    6. Rule #8 verification: AES-256-GCM encryption-at-rest for AI configs and webhook secrets.
+    7. Full scan lifecycle with local fixture on port 3097.
+    8. Rule #4 verification: Default redaction across all finding categories in DB, API, and UI responses.
+    9. Rule #9 verification: Server-enforced rate limiting (HTTP 429 + `Retry-After: 61s`).
+    10. Rule #10 verification: Timing-safe HMAC-SHA256 signature generation and verification.
+    11. Internal worker and database health verification (`/api/internal/health`).
+- **Verification Results**:
+  - `test-phase12-dod.mjs` passed 11/11 tests with exit code 0.
+  - Unit tests across `@wraithjs/shared` (`crypto.test.ts`, `diff.test.ts`, `rateLimit.test.ts`, `webhook.test.ts`) all passing.
+  - TypeScript compilation clean across all packages and apps.
+- **Status**: **All 13 Phases (Phase 0 through Phase 12) Complete.**
+

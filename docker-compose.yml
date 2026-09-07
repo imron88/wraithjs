@@ -6,15 +6,15 @@ services:
       context: .
       dockerfile: apps/web/Dockerfile
     ports:
-      - "3000:3000"
+      - "${PORT:-3000}:3000"
     environment:
       - NODE_ENV=production
       - PORT=3000
-      - DATABASE_URL=file:/data/wraithjs.db
-      - SESSION_SECRET=change_me_to_a_secure_random_session_secret_32chars
-      - APP_ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
-      - ADMIN_EMAIL=admin@wraithjs.local
-      - ADMIN_PASSWORD=wraithjs_admin_password_change_me
+      - DATABASE_URL=${DATABASE_URL:-file:/data/wraithjs.db}
+      - SESSION_SECRET=${SESSION_SECRET:-change_me_to_a_secure_random_session_secret_32chars}
+      - APP_ENCRYPTION_KEY=${APP_ENCRYPTION_KEY:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
+      - ADMIN_EMAIL=${ADMIN_EMAIL:-admin@wraithjs.local}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-wraithjs_admin_password_change_me}
     volumes:
       - db_data:/data
     restart: unless-stopped
@@ -25,8 +25,8 @@ services:
       dockerfile: apps/worker/Dockerfile
     environment:
       - NODE_ENV=production
-      - DATABASE_URL=file:/data/wraithjs.db
-      - APP_ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      - DATABASE_URL=${DATABASE_URL:-file:/data/wraithjs.db}
+      - APP_ENCRYPTION_KEY=${APP_ENCRYPTION_KEY:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
     volumes:
       - db_data:/data
     depends_on:
