@@ -14,8 +14,8 @@ WraithJS is Ronak's free, offline, personal-use reproduction of the core capabil
 
 ## Current state
 
-- Status: **docs-only** — prd.md, architecture.md, rules.md, phases.md written; no code yet.
-- Next action: start Phase 0 (scaffolding) per phases.md.
+- Status: **Phase 1 completed** — scan engine core port complete (10 passive subdomain sources, live-host reachability filter, WAF fingerprinting & adaptive pacing, static JS crawler, zero-dependency Source Map v3 VLQ decoder and resolver, false-positive filtering, rule pack + Shannon entropy secret detection, hidden endpoint extraction, DB-backed job queue runner). All Phase 1 DoD checks passing.
+- Next action: start Phase 2 (Real-time scan UX) per phases.md.
 
 ## Standing decisions (don't relitigate without a reason)
 
@@ -61,3 +61,25 @@ WraithJS pivoted from a CLI-only tool to a **full web app on Next.js**, matching
   - Adapted PCRE inline flags (`(?i)`) in `packages/rules` dynamically for JS RegExp compilation.
 - **Deferred**: Core scan engine pipeline implementation (enumeration, crawler, secret scanner, source-map resolution) scheduled for Phase 1.
 - **Next**: Start Phase 1 (Scan engine core).
+
+## Phase 1 Completion — 2026-09-07
+
+- **Built**:
+  - `apps/worker/src/enumerator/sources/index.ts`: 10-source passive subdomain discovery (`crt.sh`, `HackerTarget`, `AlienVault`, `Anubis`, `ThreatMiner`, `Sublist3r`, `RapidDNS`, `urlscan.io`, `CertSpotter`, `Archive.org`) with parallel execution via `Promise.allSettled`, 5-second per-source timeouts, local/private IP bypass, and target self-inclusion.
+  - `apps/worker/src/enumerator/liveFilter.ts`: Multi-port DNS (IPv4 A and IPv6 AAAA) and HTTP/HTTPS probe with HEAD/GET fallbacks, host alive determination, and configurable caps.
+  - `apps/worker/src/waf/wafFingerprint.ts`: Passive header inspection detecting Cloudflare, AWS CloudFront/WAF, Akamai, Imperva, Fastly, Sucuri, and F5 BIG-IP, paired with polite adaptive request pacing (100ms baseline, 250ms on WAF detection).
+  - `apps/worker/src/crawler/staticCrawler.ts`: Static JavaScript crawler discovering `<script src>`, preload links, inline scripts, dynamic chunks (`import()` and `chunk.js`), source-map directive headers (`//# sourceMappingURL=`), and sibling `.map` probing with content-type verification.
+  - `apps/worker/src/sourcemap/vlq.ts` & `resolver.ts`: Zero-dependency Base64 Variable-Length Quantity (VLQ) decoder for Source Map v3 mappings with delta-state tracking and reverse lookup mapping minified bundle locations to original source files and lines.
+  - `apps/worker/src/detector/entropy.ts`: Shannon entropy scanner detecting high-entropy tokens with sensitive variable context keywords (`key`, `secret`, `token`, `password`, `auth`, `api`, `bearer`).
+  - `apps/worker/src/detector/falsePositive.ts`: Multi-stage false-positive filter eliminating known vendor placeholders, mock tokens (`AKIAIOSFODNN7EXAMPLE`), low-variety character runs, SVG paths, data URIs, and Webpack runtime boilerplate.
+  - `apps/worker/src/detector/secretDetector.ts`: Multi-engine secret detector evaluating YAML rule packs from `@wraithjs/rules` and Shannon entropy, resolving locations to original TypeScript/JavaScript source files, and redacting values by default via `@wraithjs/shared`.
+  - `apps/worker/src/endpoints/extractor.ts`: Hidden API route and cloud storage extractor detecting internal routes (`/internal/`, `/admin/`), GraphQL endpoints, S3/Azure/GCS buckets, and client HTTP call targets.
+  - `apps/worker/src/pipeline.ts`: Full pipeline orchestrator managing DB persistence for `Host`, `Asset`, `Finding`, and `ScanEvent` logs, updating `Scan` metrics upon completion.
+  - `apps/worker/src/queue/jobRunner.ts`: Atomic DB-backed queue worker claiming and processing jobs from the `Job` table.
+  - `test-fixtures/server.mjs`: Local HTTP fixture server serving both a dirty target (planted AWS, Stripe, Google keys, hidden endpoint, and multi-line Source Map v3) and a clean target (standard minified Webpack boilerplate and dummy placeholders).
+  - `test-phase1-dod.mjs`: Automated Definition of Done verification test triggering scans via direct DB inserts against dirty and clean fixtures.
+- **Verification Results**:
+  - Dirty fixture scan: 100% of planted secrets and endpoints detected (Stripe Secret Key, AWS Access Key, Google Cloud API Key, `/internal/v2/admin/keys`), default redaction verified for all secrets, and source-map resolution successfully mapped locations to `src/services/billing.ts:1` and `src/admin/auth.ts:1`.
+  - Clean fixture scan: Exactly 0 false positive secret findings.
+  - Both worker and web applications compile and build with zero TypeScript errors.
+- **Next**: Phase 2 (Real-time scan UX — scan launch UI, Server-Sent Events stream, live terminal log drawer, scan detail page, and cancel scan button).

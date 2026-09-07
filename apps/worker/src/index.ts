@@ -2,6 +2,7 @@ import dotenv from "dotenv";
 import { prisma } from "@wraithjs/db";
 import { loadConfig } from "@wraithjs/shared";
 import { loadDetectionRules } from "@wraithjs/rules";
+import { processNextJob } from "./queue/jobRunner.js";
 
 dotenv.config();
 
@@ -32,24 +33,11 @@ async function pollJobs() {
     try {
       await updateHeartbeat();
 
-      // Look for pending job
-      const job = await prisma.job.findFirst({
-        where: { status: "pending" },
-        orderBy: { createdAt: "asc" },
-      });
-
-      if (job) {
-        console.log(`[Worker] Found job ${job.id} (type: ${job.type}). Marking locked.`);
-        await prisma.job.update({
-          where: { id: job.id },
-          data: {
-            status: "processing",
-            lockedAt: new Date(),
-          },
-        });
-
-        // Phase 1 will implement full scan execution. For Phase 0, we acknowledge the job:
-        console.log(`[Worker] Job ${job.id} acknowledged in worker.`);
+      // Attempt to claim and process next pending job
+      const processed = await processNextJob();
+      if (processed) {
+        // If we processed a job, immediately check for another without delay
+        continue;
       }
     } catch (err) {
       console.error("[Worker] Error in job poll loop:", err);
@@ -73,7 +61,13 @@ process.on("SIGTERM", () => {
   process.exit(0);
 });
 
-pollJobs().catch((err) => {
-  console.error("[Worker] Fatal error in worker:", err);
-  process.exit(1);
-});
+// If executed directly as main module, start poll loop
+const isDirectRun = process.argv[1] && (process.argv[1].endsWith("index.ts") || process.argv[1].endsWith("index.js"));
+if (isDirectRun) {
+  pollJobs().catch((err) => {
+    console.error("[Worker] Fatal error in worker:", err);
+    process.exit(1);
+  });
+}
+
+export { processNextJob, updateHeartbeat };
