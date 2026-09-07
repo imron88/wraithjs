@@ -49,6 +49,7 @@ export default async function ReportViewerPage(props: {
     totalSubdomains: scan.totalSubdomains,
     aliveSubdomains: scan.aliveSubdomains,
     jsFilesCrawled: scan.jsFilesCrawled,
+    aiSummary: scan.aiSummary,
   };
 
   const formattedFindings = scan.findings.map((f) => ({
@@ -60,6 +61,10 @@ export default async function ReportViewerPage(props: {
     fileLine: f.fileLine,
     rawSnippet: f.rawSnippet,
     status: f.status,
+    aiImpact: f.aiImpact,
+    aiExploitation: f.aiExploitation,
+    aiRemediation: f.aiRemediation,
+    aiRank: f.aiRank,
   }));
 
   const formattedHosts = scan.hosts.map((h) => ({

@@ -48,6 +48,7 @@ model Scan {
   jsFilesCrawled   Int         @default(0)
   findingsCount    Int         @default(0)
   error            String?
+  aiSummary        String?
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
 
@@ -109,7 +110,10 @@ model Finding {
   ignoreReason  String?
   ignoredAt     DateTime?
   aiImpact      String?
+  aiExploitation String?
   aiRemediation String?
+  aiRank        Int?
+  aiDeobfuscation String?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 

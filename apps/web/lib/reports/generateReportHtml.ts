@@ -9,6 +9,10 @@ export interface ReportFinding {
   fileLine?: string | null;
   rawSnippet?: string | null;
   status: string;
+  aiImpact?: string | null;
+  aiExploitation?: string | null;
+  aiRemediation?: string | null;
+  aiRank?: number | null;
 }
 
 export interface ReportHost {
@@ -25,6 +29,7 @@ export interface ReportScan {
   mode: string;
   status: string;
   wafFingerprint: string;
+  aiSummary?: string | null;
   createdAt: Date | string;
   startedAt?: Date | string | null;
   finishedAt?: Date | string | null;
@@ -444,6 +449,36 @@ export function generateReportHtml(data: ReportData): string {
                 .join("")}
             </tbody>
           </table>`
+    }
+
+    ${
+      scan.aiSummary || activeFindings.some((f) => f.aiImpact)
+        ? `<!-- AI Security Intelligence & Ghost Triage Section -->
+        <h2>AI Security Intelligence &amp; Ghost Triage</h2>
+        ${
+          scan.aiSummary
+            ? `<div class="remediation-card avoid-break" style="border-left: 4px solid #a855f7;">
+                <div class="rem-title" style="color: #c084fc;">Ghost AI Executive Triage Summary</div>
+                <div class="rem-impact" style="margin-bottom: 0; line-height: 1.5;">${escapeHtml(scan.aiSummary)}</div>
+              </div>`
+            : ""
+        }
+        ${activeFindings
+          .filter((f) => f.aiImpact)
+          .map(
+            (f) => `
+          <div class="remediation-card avoid-break" style="border-left: 4px solid #06b6d4;">
+            <div class="rem-title" style="display: flex; justify-content: space-between;">
+              <span>${f.category} [${f.fileLine || "Root Asset"}]</span>
+              ${f.aiRank ? `<span style="color: #c084fc; font-size: 8.5pt;">Rank #${f.aiRank}</span>` : ""}
+            </div>
+            <div class="rem-impact" style="margin-bottom: 6px;"><strong>Plain-Language Impact:</strong> ${escapeHtml(f.aiImpact || "")}</div>
+            ${f.aiExploitation ? `<div class="rem-impact" style="margin-bottom: 6px;"><strong>Plausible Exploitation Path:</strong> ${escapeHtml(f.aiExploitation)}</div>` : ""}
+            ${f.aiRemediation ? `<div class="rem-impact" style="margin-bottom: 0;"><strong>Remediation Steps:</strong><br><span style="white-space: pre-wrap;">${escapeHtml(f.aiRemediation)}</span></div>` : ""}
+          </div>`
+          )
+          .join("")}`
+        : ""
     }
 
     <!-- Remediation Guidance Section -->

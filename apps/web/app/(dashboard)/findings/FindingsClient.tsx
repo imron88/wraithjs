@@ -15,6 +15,7 @@ import {
   FileCode,
   Globe,
   ExternalLink,
+  Bot,
 } from "lucide-react";
 import { SeverityBadge } from "@/components/ui/SeverityBadge";
 import { RedactedValue } from "@/components/ui/RedactedValue";
@@ -383,7 +384,15 @@ export function FindingsClient({
 
                     {/* Category */}
                     <td className="py-3 px-4 text-slate-200 whitespace-nowrap font-medium">
-                      {finding.category}
+                      <div className="flex items-center gap-1.5">
+                        <span>{finding.category}</span>
+                        {finding.aiImpact && (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-mono bg-cyan-950/50 text-cyan-400 border border-cyan-500/30">
+                            <Bot className="w-2.5 h-2.5" />
+                            AI
+                          </span>
+                        )}
+                      </div>
                     </td>
 
                     {/* Secret with Reveal Action */}

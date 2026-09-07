@@ -105,6 +105,147 @@ export function createFixtureServer(port = 3099, host = "0.0.0.0", wafType = nul
       return;
     }
 
+    // Mock AI Provider Endpoints for Deterministic Offline Testing
+    if (url === "/api/tags" && req.method === "GET") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ models: [{ name: "llama3" }, { name: "mistral" }] }));
+      return;
+    }
+
+    if (url === "/api/generate" && req.method === "POST") {
+      let body = "";
+      req.on("data", (chunk) => (body += chunk));
+      req.on("end", () => {
+        try {
+          const parsed = JSON.parse(body || "{}");
+          if (parsed.prompt === "ping") {
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ response: "pong" }));
+            return;
+          }
+
+          if (parsed.prompt && parsed.prompt.includes("Analyze this security finding")) {
+            const resp = JSON.stringify({
+              impact: "Critical exposure of payment credential permits fraudulent charges and unauthorized API calls.",
+              exploitationPath: "An attacker scrapes the client JavaScript bundle, extracts the secret key, and invokes Stripe charge endpoints directly.",
+              remediation: "1. Invalidate and rotate the active token immediately in the Stripe dashboard.\n2. Remove hardcoded secret from repository.\n3. Implement server-side proxy for payment intents.",
+            });
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ response: resp }));
+            return;
+          }
+
+          if (parsed.prompt && (parsed.prompt.includes("rank these findings") || parsed.prompt.includes("Discovered Findings"))) {
+            const resp = JSON.stringify({
+              triageSummary: "Comprehensive assessment identified critical security exposures on target. Immediate remediation required.",
+              rankings: [
+                { findingId: "mock-1", rank: 1, priority: "critical", reasoning: "Full payment gateway access" },
+                { findingId: "mock-2", rank: 2, priority: "high", reasoning: "Cloud infrastructure access" },
+              ],
+              deobfuscationNotes: "Target uses Webpack bundle with minified identifiers. Sensitive keys are stored in global configuration variables.",
+            });
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ response: resp }));
+            return;
+          }
+
+          // Deobfuscate
+          const resp = JSON.stringify({
+            deobfuscated: "function add(firstNumber, secondNumber) { return firstNumber + secondNumber; }",
+            explanation: "Standard arithmetic addition routine.",
+          });
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ response: resp }));
+        } catch {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "Invalid JSON" }));
+        }
+      });
+      return;
+    }
+
+    if ((url.endsWith("/chat/completions") || url.includes("/chat/completions")) && req.method === "POST") {
+      let body = "";
+      req.on("data", (chunk) => (body += chunk));
+      req.on("end", () => {
+        try {
+          const parsed = JSON.parse(body || "{}");
+          const firstMsg = parsed.messages?.[0]?.content || "";
+          const secondMsg = parsed.messages?.[1]?.content || "";
+
+          if (firstMsg === "ping" || secondMsg === "ping") {
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ choices: [{ message: { content: "pong" } }] }));
+            return;
+          }
+
+          if (secondMsg.includes("Analyze this security finding")) {
+            const resp = JSON.stringify({
+              impact: "Critical exposure of credential permits unauthorized API interaction and resource access.",
+              exploitationPath: "Attacker discovers key in client bundle and invokes authenticated cloud/service endpoints.",
+              remediation: "1. Invalidate and rotate the active credential.\n2. Move secrets to server environment variables.\n3. Audit access logs for anomalous behavior.",
+            });
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ choices: [{ message: { content: resp } }] }));
+            return;
+          }
+
+          if (secondMsg.includes("rank these findings") || secondMsg.includes("Discovered Findings")) {
+            const resp = JSON.stringify({
+              triageSummary: "Cloud model synthesized executive triage summary across all discovered attack surfaces.",
+              rankings: [
+                { findingId: "mock-1", rank: 1, priority: "critical", reasoning: "Direct privileged access" },
+              ],
+              deobfuscationNotes: "Client source contains embedded secrets.",
+            });
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ choices: [{ message: { content: resp } }] }));
+            return;
+          }
+
+          const resp = JSON.stringify({
+            deobfuscated: "function deobfuscatedCode() { return true; }",
+            explanation: "Prettified code routine.",
+          });
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ choices: [{ message: { content: resp } }] }));
+        } catch {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "Invalid JSON" }));
+        }
+      });
+      return;
+    }
+
+    if ((url.endsWith("/messages") || url.includes("/messages")) && req.method === "POST") {
+      let body = "";
+      req.on("data", (chunk) => (body += chunk));
+      req.on("end", () => {
+        try {
+          const parsed = JSON.parse(body || "{}");
+          const firstMsg = parsed.messages?.[0]?.content || "";
+
+          if (firstMsg === "ping") {
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ content: [{ type: "text", text: "pong" }] }));
+            return;
+          }
+
+          const resp = JSON.stringify({
+            impact: "Critical exposure of credential permits unauthorized API interaction and resource access.",
+            exploitationPath: "Attacker discovers key in client bundle and invokes authenticated cloud/service endpoints.",
+            remediation: "1. Invalidate and rotate the active credential.\n2. Move secrets to server environment variables.\n3. Audit access logs for anomalous behavior.",
+          });
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ content: [{ type: "text", text: resp }] }));
+        } catch {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "Invalid JSON" }));
+        }
+      });
+      return;
+    }
+
     // WAF simulation headers
     const wafHeaders = {};
     if (wafType === "Cloudflare") {

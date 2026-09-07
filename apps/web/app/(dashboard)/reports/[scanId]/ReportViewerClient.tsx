@@ -17,6 +17,9 @@ import {
   Code2,
   Layers,
   Info,
+  Bot,
+  Sparkles,
+  Ghost,
 } from "lucide-react";
 import { SeverityBadge } from "@/components/ui/SeverityBadge";
 import { RedactedValue } from "@/components/ui/RedactedValue";
@@ -31,6 +34,10 @@ export interface ReportViewerFinding {
   fileLine?: string | null;
   rawSnippet?: string | null;
   status: string;
+  aiImpact?: string | null;
+  aiExploitation?: string | null;
+  aiRemediation?: string | null;
+  aiRank?: number | null;
 }
 
 export interface ReportViewerProps {
@@ -46,6 +53,7 @@ export interface ReportViewerProps {
     totalSubdomains: number;
     aliveSubdomains: number;
     jsFilesCrawled: number;
+    aiSummary?: string | null;
   };
   findings: ReportViewerFinding[];
   remediations: RemediationGuide[];
@@ -291,6 +299,83 @@ export function ReportViewerClient({ scan, findings, remediations, hosts }: Repo
           </div>
         )}
       </div>
+
+      {/* AI Security Intelligence & Ghost Triage Section */}
+      {(scan.aiSummary || findings.some((f) => f.aiImpact)) && (
+        <div className="space-y-4">
+          <h2 className="text-sm font-bold text-slate-100 uppercase tracking-wider font-mono flex items-center gap-2">
+            <Bot className="w-4 h-4 text-cyan-400" />
+            AI Security Intelligence &amp; Ghost Triage
+          </h2>
+
+          {/* Ghost AI Executive Triage Summary */}
+          {scan.aiSummary && (
+            <div className="p-5 rounded-xl bg-purple-950/20 border border-purple-500/30 space-y-2">
+              <div className="flex items-center gap-2 text-purple-300 font-mono text-xs font-bold uppercase tracking-wider">
+                <Ghost className="w-4 h-4 text-purple-400" />
+                Ghost AI Executive Triage Summary
+              </div>
+              <p className="text-xs text-slate-200 font-mono leading-relaxed whitespace-pre-wrap">
+                {scan.aiSummary}
+              </p>
+            </div>
+          )}
+
+          {/* Per-Finding AI Analysis Cards */}
+          {findings.some((f) => f.aiImpact) && (
+            <div className="grid grid-cols-1 gap-4">
+              {findings
+                .filter((f) => f.aiImpact)
+                .map((f) => (
+                  <div
+                    key={f.id}
+                    className="p-5 rounded-xl bg-surface border border-cyan-950/60 hover:border-cyan-500/30 transition-colors space-y-3 font-mono text-xs"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <SeverityBadge severity={f.severity} />
+                        <span className="font-bold text-slate-200">{f.category}</span>
+                        <span className="text-[11px] text-slate-500">[{f.fileLine || "Root Asset"}]</span>
+                      </div>
+                      {f.aiRank && (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/10 text-purple-300 border border-purple-500/30">
+                          Priority #{f.aiRank}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="space-y-2 pt-1 text-slate-300">
+                      <div>
+                        <span className="text-[11px] font-bold text-cyan-400 uppercase tracking-wider block mb-0.5">
+                          Plain-Language Impact:
+                        </span>
+                        <p className="leading-relaxed">{f.aiImpact}</p>
+                      </div>
+
+                      {f.aiExploitation && (
+                        <div>
+                          <span className="text-[11px] font-bold text-amber-400 uppercase tracking-wider block mb-0.5">
+                            Plausible Exploitation Scenario:
+                          </span>
+                          <p className="leading-relaxed">{f.aiExploitation}</p>
+                        </div>
+                      )}
+
+                      {f.aiRemediation && (
+                        <div>
+                          <span className="text-[11px] font-bold text-emerald-400 uppercase tracking-wider block mb-0.5">
+                            Remediation Steps:
+                          </span>
+                          <p className="leading-relaxed whitespace-pre-wrap">{f.aiRemediation}</p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Remediation Section */}
       <div className="space-y-3">

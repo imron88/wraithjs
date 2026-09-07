@@ -115,6 +115,60 @@ async function finalizeScanCompletion(scanId: string, targetId: string): Promise
         "monitor"
       );
     }
+
+    // Optional Post-Scan Ghost AI Triage (Rules #11 & #12: strictly additive, non-blocking)
+    try {
+      const aiSetting = await prisma.setting.findUnique({ where: { key: "ai_config" } });
+      if (aiSetting?.value) {
+        const aiParsed = JSON.parse(aiSetting.value);
+        if (aiParsed.enabled && aiParsed.ghostModeEnabled && currentScan.findings.length > 0) {
+          const { getAIAdapter, decryptData } = await import("@wraithjs/shared");
+          let apiKey: string | undefined;
+          if (aiSetting.encryptedValue) {
+            try {
+              apiKey = decryptData(aiSetting.encryptedValue);
+            } catch {}
+          }
+          const adapter = getAIAdapter(aiParsed.provider);
+          const triage = await adapter.runGhostTriage(
+            {
+              provider: aiParsed.provider,
+              model: aiParsed.model,
+              endpoint: aiParsed.endpoint,
+              enabled: true,
+              apiKey,
+            },
+            {
+              scanId: currentScan.id,
+              targetValue: target.value,
+              findings: currentScan.findings.map((f) => ({
+                id: f.id,
+                category: f.category,
+                severity: f.severity,
+                confidence: f.confidence,
+                redactedValue: f.redactedValue,
+                fileLine: f.fileLine,
+                rawSnippet: f.rawSnippet,
+              })),
+            }
+          );
+          if (triage?.triageSummary) {
+            await prisma.scan.update({
+              where: { id: currentScan.id },
+              data: { aiSummary: triage.triageSummary },
+            });
+            await logEvent(
+              scanId,
+              `Ghost AI triage completed. Summary synthesized across ${currentScan.findings.length} finding(s).`,
+              "done"
+            );
+          }
+        }
+      }
+    } catch (aiErr) {
+      // Hard Gate Rule #12: AI failures must never fail or block a scan
+      console.warn(`[Scan ${scanId}] Optional Ghost AI triage skipped/failed:`, aiErr);
+    }
   } catch (err) {
     console.error(`[Scan ${scanId}] Error in finalizeScanCompletion:`, err);
   }

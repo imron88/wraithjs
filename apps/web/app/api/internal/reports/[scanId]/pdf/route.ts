@@ -49,6 +49,7 @@ export async function GET(
         aliveSubdomains: scan.aliveSubdomains,
         jsFilesCrawled: scan.jsFilesCrawled,
         findingsCount: activeFindings.length,
+        aiSummary: scan.aiSummary,
       },
       hosts: scan.hosts.map((h) => ({
         id: h.id,
@@ -66,6 +67,10 @@ export async function GET(
         fileLine: f.fileLine,
         rawSnippet: f.rawSnippet,
         status: f.status,
+        aiImpact: f.aiImpact,
+        aiExploitation: f.aiExploitation,
+        aiRemediation: f.aiRemediation,
+        aiRank: f.aiRank,
       })),
     };
 
