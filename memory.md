@@ -14,8 +14,8 @@ WraithJS is Ronak's free, offline, personal-use reproduction of the core capabil
 
 ## Current state
 
-- Status: **Phase 1 completed** — scan engine core port complete (10 passive subdomain sources, live-host reachability filter, WAF fingerprinting & adaptive pacing, static JS crawler, zero-dependency Source Map v3 VLQ decoder and resolver, false-positive filtering, rule pack + Shannon entropy secret detection, hidden endpoint extraction, DB-backed job queue runner). All Phase 1 DoD checks passing.
-- Next action: start Phase 2 (Real-time scan UX) per phases.md.
+- Status: **Phase 2 completed** — Real-time progress + New Scan UI complete (interactive `/scans/new` form, SSE `/api/internal/scans/[id]/events` stream, live `/scans/[scanId]` detail page with real-time stat cards, step visualizer, findings feed, collapsible `TerminalDrawer` with auto-scroll and copy, and scan cancellation endpoint). All Phase 2 DoD checks passing.
+- Next action: start Phase 3 (Findings UI + False-Positive Manager) per phases.md.
 
 ## Standing decisions (don't relitigate without a reason)
 
@@ -83,3 +83,34 @@ WraithJS pivoted from a CLI-only tool to a **full web app on Next.js**, matching
   - Clean fixture scan: Exactly 0 false positive secret findings.
   - Both worker and web applications compile and build with zero TypeScript errors.
 - **Next**: Phase 2 (Real-time scan UX — scan launch UI, Server-Sent Events stream, live terminal log drawer, scan detail page, and cancel scan button).
+
+## Phase 2 Completion — 2026-09-07
+
+- **Built**:
+  - `apps/worker/src/pipeline.ts`: Added `ScanCancelledError` and injected `assertNotCancelled` checks at each pipeline stage (pre-enumeration, pre-filtering, live hosts loop, asset crawling/scanning loop, and pre-completion) to abort cleanly without database corruption.
+  - `apps/worker/src/queue/jobRunner.ts`: Added cancellation handling so that pre-cancelled or in-flight cancelled scans immediately transition `Job.status = "cancelled"` without marking the scan or job as failed.
+  - `apps/web/app/api/internal/scans/route.ts`: Scan creation and listing API (`POST` creates/links `Target`, creates `Scan` [status: `queued`], logs initial `ScanEvent`, and creates `Job` [status: `pending`]).
+  - `apps/web/app/api/internal/scans/[id]/route.ts`: Scan details API returning scan record, target, metrics, hosts, and discovered findings.
+  - `apps/web/app/api/internal/scans/[id]/events/route.ts`: High-performance Server-Sent Events (SSE) route streaming `ScanEvent` rows (`event: scan_event`), live metric counters (`event: scan_status`), and completion state (`event: terminal`) via standard `ReadableStream`.
+  - `apps/web/app/api/internal/scans/[id]/cancel/route.ts`: Cancellation endpoint setting `Scan.status = "cancelled"`, updating pending/processing jobs to `cancelled`, and logging a user cancellation `ScanEvent`.
+  - `apps/web/app/api/scans/...`: Absolute `@/app/api/internal/...` aliases ensuring both `/api/internal/scans` and `/api/scans` work seamlessly.
+  - `apps/web/components/ui/StatusPill.tsx`: Added amber status pill and dot for `"cancelled"` status.
+  - `apps/web/components/scans/TerminalDrawer.tsx`: Full-featured monospace streaming terminal drawer with auto-scroll toggle, "Copy Logs" action, level color tags (`INFO` cyan, `WARN` amber, `ERR` rose), active step badge, and minimize/maximize toggle.
+  - `apps/web/app/(dashboard)/scans/new/page.tsx`: Interactive scan launch form with 3 mode selection cards (Domain, Deep, Smart), target URL/hostname input, quick test presets (`localhost:3099`, `localhost:3098`), and collapsible advanced options (custom ports, IPv6).
+  - `apps/web/app/(dashboard)/scans/[scanId]/page.tsx` & `ScanDetailClient.tsx`: Real-time scan progress dashboard displaying target header, live `StatusPill`, WAF badge, mode badge, duration timer, "Cancel Scan" button, 4 real-time stat cards, dynamic 6-step pipeline tracker, live findings preview table with `SeverityBadge` and `RedactedValue`, and embedded `TerminalDrawer`.
+  - `apps/web/app/(dashboard)/scans/page.tsx`: Scans management table displaying target, mode, status pill, candidate/alive hosts, crawled files, findings count, and direct links to live scan views.
+  - `test-phase2-dod.mjs`: Complete automated end-to-end Definition of Done verification test suite.
+- **Verification Results**:
+  - `test-phase2-dod.mjs` passed 8/8 test phases:
+    1. Local fixture HTTP server started on port 3099.
+    2. Admin user authenticated with signed session cookie.
+    3. Launched scan via `POST /api/internal/scans` -> Verified Scan status `queued` and Job `pending`.
+    4. Connected to SSE route `/api/internal/scans/[id]/events` with `text/event-stream`.
+    5. Ran worker pipeline in parallel with live SSE consumption -> Received all 10 log events and 2 status updates across `init`, `enumerate`, `filter`, `crawl`, `detect`, and `done`.
+    6. Verified completed scan state, counts (`aliveSubdomains: 1`, `jsFilesCrawled: 1`, `findingsCount: 4`), and verified scan detail page HTML renders `TERMINAL STREAM` and `Live Findings Feed`.
+    7. Verified cancellation endpoint: queued jobs cancelled immediately without worker execution; in-flight cancellation cleanly stops worker without marking scan as failed.
+    8. Verified that attempting to cancel a completed scan returns HTTP 400.
+  - Zero regression on Phase 0 and Phase 1 (`test-phase0-dod.mjs`, `test-phase1-dod.mjs`, and `npm run test --workspace=@wraithjs/shared` all passing 100%).
+  - Both `@wraithjs/web` and `@wraithjs/worker` compile cleanly with zero TypeScript errors.
+- **Next**: Phase 3 (Findings UI + False-Positive Manager).
+

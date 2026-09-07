@@ -46,6 +46,17 @@ export function StatusPill({ status, className = "" }: StatusPillProps) {
     );
   }
 
+  if (norm === "cancelled") {
+    return (
+      <span
+        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-950/60 text-amber-400 border border-amber-800/60 ${className}`}
+      >
+        <span className="h-1.5 w-1.5 rounded-full bg-amber-400"></span>
+        Cancelled
+      </span>
+    );
+  }
+
   // Queued / Pending / Default
   return (
     <span

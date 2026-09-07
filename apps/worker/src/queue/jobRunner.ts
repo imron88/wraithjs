@@ -1,5 +1,5 @@
 import { prisma } from "@wraithjs/db";
-import { runScanPipeline } from "../pipeline.js";
+import { runScanPipeline, ScanCancelledError } from "../pipeline.js";
 
 export async function processNextJob(): Promise<boolean> {
   // Find next pending job
@@ -25,6 +25,20 @@ export async function processNextJob(): Promise<boolean> {
 
   if (job.scanId) {
     try {
+      // Check if scan was cancelled prior to execution
+      const currentScan = await prisma.scan.findUnique({
+        where: { id: job.scanId },
+        select: { status: true },
+      });
+      if (currentScan?.status === "cancelled") {
+        console.log(`[JobRunner] Scan ${job.scanId} was cancelled before starting.`);
+        await prisma.job.update({
+          where: { id: job.id },
+          data: { status: "cancelled" },
+        });
+        return true;
+      }
+
       // Mark scan as running
       await prisma.scan.update({
         where: { id: job.scanId },
@@ -47,6 +61,20 @@ export async function processNextJob(): Promise<boolean> {
 
       console.log(`[JobRunner] Successfully completed job ${job.id} for scan ${job.scanId}`);
     } catch (err: any) {
+      const isCancelled =
+        err instanceof ScanCancelledError ||
+        err?.name === "ScanCancelledError" ||
+        err?.message?.includes("cancelled");
+
+      if (isCancelled) {
+        console.log(`[JobRunner] Job ${job.id} for scan ${job.scanId} was cancelled.`);
+        await prisma.job.update({
+          where: { id: job.id },
+          data: { status: "cancelled" },
+        });
+        return true;
+      }
+
       console.error(`[JobRunner] Job ${job.id} failed:`, err);
       const errorMessage = err?.message || String(err);
 
