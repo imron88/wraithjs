@@ -1,0 +1,46 @@
+# WraithJS Configuration File
+# All configuration values can be overridden via environment variables
+
+app:
+  name: "WraithJS"
+  version: "2.0.0"
+  port: 3000
+  host: "0.0.0.0"
+
+scanning:
+  caps:
+    maxSubdomains: 200
+    maxJsUrls: 5000
+    maxBulkTargets: 50
+    crawlDepth: 3
+    timeoutMs: 30000
+  modes:
+    domain:
+      name: "Domain Scan"
+      description: "Fast sweep of passive sources, live subdomains, and root JS assets"
+      maxJsUrls: 500
+      deepCrawl: false
+    smart:
+      name: "Smart Target"
+      description: "Balanced sweep with prioritized endpoints and selective chunk analysis"
+      maxJsUrls: 2000
+      deepCrawl: false
+    deep:
+      name: "Deep Scan"
+      description: "Exhaustive recursive crawl + JS analysis + dynamic imports + hidden endpoint mapping"
+      maxJsUrls: 5000
+      deepCrawl: true
+  waf:
+    requestDelayMs: 250
+    headerRotation: true
+
+rateLimits:
+  apiV1:
+    requestsPerMinute: 60
+    requestsPerDay: 1000
+
+ai:
+  defaultProvider: "ollama"
+  ollama:
+    baseUrl: "http://localhost:11434"
+    model: "llama3"

@@ -1,0 +1,33 @@
+# Cloud Provider Secret Detection Rules
+rules:
+  - id: "aws-access-key-id"
+    name: "AWS Access Key ID"
+    category: "Cloud Keys"
+    severity: "high"
+    confidence: "high"
+    pattern: "(?:A3T[A-Z0-9]|AKIA|AGPA|AIDA|AROA|AIPA|ANPA|ANVA|ASIA)[A-Z0-9]{16}"
+    description: "Standard AWS 20-character Access Key ID"
+
+  - id: "aws-secret-access-key"
+    name: "AWS Secret Access Key"
+    category: "Cloud Keys"
+    severity: "critical"
+    confidence: "medium"
+    pattern: "(?i)aws_?(?:secret_?)?(?:access_?)?key['\"]?\\s*[:=]\\s*['\"]?([A-Za-z0-9/+=]{40})['\"]?"
+    description: "AWS 40-character secret access key assignment"
+
+  - id: "google-api-key"
+    name: "Google Cloud / Firebase API Key"
+    category: "Cloud Keys"
+    severity: "medium"
+    confidence: "high"
+    pattern: "AIza[0-9A-Za-z\\-_]{35}"
+    description: "Standard Google API Key prefix"
+
+  - id: "azure-storage-key"
+    name: "Azure Storage Account Key"
+    category: "Cloud Keys"
+    severity: "critical"
+    confidence: "medium"
+    pattern: "(?i)AccountKey\\s*=\\s*([a-zA-Z0-9+/=]{88})"
+    description: "Azure Storage connection string primary/secondary key"

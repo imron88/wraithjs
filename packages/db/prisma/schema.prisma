@@ -1,0 +1,158 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model Target {
+  id                 String    @id @default(cuid())
+  value              String
+  kind               String    @default("domain") // "domain", "bulk", "file", "url-list"
+  ports              String?   // comma-separated ports e.g. "80,443,8443"
+  ipv6Enabled        Boolean   @default(false)
+  isMonitored        Boolean   @default(false)
+  monitoringInterval String?   // e.g. "24h", "12h"
+  lastScannedAt      DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  scans Scan[]
+}
+
+model Scan {
+  id               String      @id @default(cuid())
+  targetId         String
+  mode             String      @default("domain") // "domain", "deep", "smart"
+  status           String      @default("queued") // "queued", "running", "completed", "failed"
+  startedAt        DateTime?
+  finishedAt       DateTime?
+  wafFingerprint   String?
+  totalSubdomains  Int         @default(0)
+  aliveSubdomains  Int         @default(0)
+  jsFilesCrawled   Int         @default(0)
+  findingsCount    Int         @default(0)
+  error            String?
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  target   Target      @relation(fields: [targetId], references: [id], onDelete: Cascade)
+  events   ScanEvent[]
+  hosts    Host[]
+  findings Finding[]
+  jobs     Job[]
+}
+
+model ScanEvent {
+  id        String   @id @default(cuid())
+  scanId    String
+  ts        DateTime @default(now())
+  message   String
+  level     String   @default("info") // "info", "warn", "error"
+  step      String?  // "enumerate", "filter", "crawl", "detect", "endpoints", "done"
+
+  scan Scan @relation(fields: [scanId], references: [id], onDelete: Cascade)
+}
+
+model Host {
+  id             String   @id @default(cuid())
+  scanId         String
+  hostname       String
+  alive          Boolean  @default(true)
+  ip             String?
+  wafFingerprint String?
+  createdAt      DateTime @default(now())
+
+  scan   Scan    @relation(fields: [scanId], references: [id], onDelete: Cascade)
+  assets Asset[]
+}
+
+model Asset {
+  id           String   @id @default(cuid())
+  hostId       String
+  url          String
+  contentHash  String?
+  hasSourceMap Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  host     Host      @relation(fields: [hostId], references: [id], onDelete: Cascade)
+  findings Finding[]
+}
+
+model Finding {
+  id            String    @id @default(cuid())
+  scanId        String
+  assetId       String?
+  category      String
+  severity      String    // "critical", "high", "medium", "low", "info"
+  confidence    String    // "high", "medium", "low"
+  redactedValue String
+  fileLine      String?   // e.g. "app.4f2c.js:1182"
+  rawSnippet    String?
+  status        String    @default("active") // "active", "ignored"
+  ignoreReason  String?
+  ignoredAt     DateTime?
+  aiImpact      String?
+  aiRemediation String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  scan  Scan   @relation(fields: [scanId], references: [id], onDelete: Cascade)
+  asset Asset? @relation(fields: [assetId], references: [id], onDelete: SetNull)
+}
+
+model ApiKey {
+  id              String    @id @default(cuid())
+  name            String
+  hashedKey       String    @unique
+  prefix          String
+  rateLimitPerMin Int       @default(60)
+  rateLimitPerDay Int       @default(1000)
+  createdAt       DateTime  @default(now())
+  lastUsedAt      DateTime?
+  revokedAt       DateTime?
+}
+
+model Webhook {
+  id                 String    @id @default(cuid())
+  url                String
+  encryptedSecret    String
+  events             String    @default("scan.completed,scan.failed")
+  isActive           Boolean   @default(true)
+  lastDeliveryStatus String?
+  lastDeliveredAt    DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+}
+
+model Job {
+  id        String    @id @default(cuid())
+  type      String    @default("scan") // "scan", "monitor"
+  payload   String
+  status    String    @default("pending") // "pending", "processing", "completed", "failed"
+  lockedAt  DateTime?
+  attempts  Int       @default(0)
+  error     String?
+  scanId    String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  scan Scan? @relation(fields: [scanId], references: [id], onDelete: Cascade)
+}
+
+model Setting {
+  key            String   @id
+  value          String?
+  encryptedValue String?
+  updatedAt      DateTime @updatedAt
+}

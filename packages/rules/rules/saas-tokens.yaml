@@ -1,0 +1,33 @@
+# SaaS Provider Tokens Detection Rules
+rules:
+  - id: "stripe-secret-key"
+    name: "Stripe Secret Key"
+    category: "Payment SaaS"
+    severity: "critical"
+    confidence: "high"
+    pattern: "sk_live_[0-9a-zA-Z]{24,}"
+    description: "Live secret API key for Stripe payments"
+
+  - id: "slack-bot-token"
+    name: "Slack Bot Token"
+    category: "Chat SaaS"
+    severity: "high"
+    confidence: "high"
+    pattern: "xoxb-[0-9]{11,13}-[0-9]{11,13}-[a-zA-Z0-9]{24}"
+    description: "Slack Bot User OAuth Access Token"
+
+  - id: "slack-webhook-url"
+    name: "Slack Incoming Webhook URL"
+    category: "Chat SaaS"
+    severity: "medium"
+    confidence: "high"
+    pattern: "https://hooks\\.slack\\.com/services/T[a-zA-Z0-9_]{8,10}/B[a-zA-Z0-9_]{8,12}/[a-zA-Z0-9_]{24}"
+    description: "Slack Incoming Webhook URL endpoint"
+
+  - id: "github-personal-token"
+    name: "GitHub Personal Access Token"
+    category: "VCS SaaS"
+    severity: "critical"
+    confidence: "high"
+    pattern: "ghp_[0-9a-zA-Z]{36}"
+    description: "Standard GitHub Personal Access Token"
