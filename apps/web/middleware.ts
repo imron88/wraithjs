@@ -31,7 +31,7 @@ async function verifyToken(token: string, secret: string) {
     const isValid = await crypto.subtle.verify(
       "HMAC",
       key,
-      hexToBytes(sigHex),
+      hexToBytes(sigHex) as unknown as BufferSource,
       enc.encode(encodedPayload)
     );
 

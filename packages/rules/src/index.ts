@@ -45,9 +45,15 @@ export function loadDetectionRules(rulesDir?: string): DetectionRule[] {
       if (Array.isArray(parsed?.rules)) {
         for (const rule of parsed.rules) {
           try {
+            let pattern = rule.pattern;
+            let flags = "g";
+            if (pattern.startsWith("(?i)")) {
+              pattern = pattern.slice(4);
+              flags = "gi";
+            }
             allRules.push({
               ...rule,
-              compiledRegex: new RegExp(rule.pattern, "g"),
+              compiledRegex: new RegExp(pattern, flags),
             });
           } catch (err) {
             console.warn(`[Rules] Failed to compile regex for rule ${rule.id}:`, err);
