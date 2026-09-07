@@ -99,6 +99,9 @@ export function detectSecretsInAsset(
       }
 
       const redacted = redactSecret(secret);
+      const safeSnippet = finalSnippet.includes(secret)
+        ? finalSnippet.split(secret).join(redacted)
+        : finalSnippet;
       const dedupeKey = `${redacted}@@${fileLine}`;
 
       if (!seenKeys.has(dedupeKey)) {
@@ -111,7 +114,7 @@ export function detectSecretsInAsset(
           redactedValue: redacted,
           rawValue: secret,
           fileLine,
-          rawSnippet: finalSnippet,
+          rawSnippet: safeSnippet,
           ruleId: rule.id,
         });
       }
@@ -148,18 +151,21 @@ export function detectSecretsInAsset(
     }
 
     const redacted = redactSecret(cand.raw);
+    const safeSnippet = finalSnippet.includes(cand.raw)
+      ? finalSnippet.split(cand.raw).join(redacted)
+      : finalSnippet;
     const dedupeKey = `${redacted}@@${fileLine}`;
 
     if (!seenKeys.has(dedupeKey)) {
       seenKeys.add(dedupeKey);
       findings.push({
-        category: "High-Entropy Secret",
+        category: "High Entropy String",
         severity: "medium",
-        confidence: cand.confidence,
+        confidence: "medium",
         redactedValue: redacted,
         rawValue: cand.raw,
         fileLine,
-        rawSnippet: finalSnippet,
+        rawSnippet: safeSnippet,
       });
     }
   }

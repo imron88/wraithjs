@@ -228,6 +228,36 @@ WraithJS pivoted from a CLI-only tool to a **full web app on Next.js**, matching
     - WAF Cloudflare badge: `waf_cloudflare_header_1788799046120.png`
 - **Next**: Phase 7 (PDF Security Reports).
 
+## Phase 7 Completion — 2026-09-07
+
+- **Built**:
+  - `packages/shared/src/remediation.ts`: Structured remediation guidance dictionary (`CATEGORY_REMEDIATIONS`, `getRemediationForCategory`) covering `Payment SaaS`, `Cloud Keys`, `VCS SaaS`, `Chat SaaS`, `Hidden Endpoint`, `High Entropy String`, and generic secrets. Built cleanly via `npm run build --workspace=@wraithjs/shared`.
+  - `apps/web/package.json`: Installed `playwright` for headless Chromium PDF generation.
+  - `apps/web/lib/reports/generateReportHtml.ts`: Print-optimized HTML security report generator supporting dark/light print layout, executive summary risk cards, findings table with default redaction (`redactedValue`), source location badges, category remediation section, attack surface summary, and confidential footer. Strictly excludes `status === "ignored"` findings.
+  - `apps/worker/src/detector/secretDetector.ts`: Sanitized `rawSnippet` to replace matched plaintext secrets with `redactedValue`, guaranteeing zero plaintext leakage across any reports, modals, tables, or APIs without clicking the eye reveal toggle (Hard Gate Rule #4). Rebuilt cleanly via `npm run build --workspace=@wraithjs/worker`.
+  - `apps/web/app/api/internal/reports/[scanId]/pdf/route.ts`: Authenticated endpoint loading scan findings, generating report HTML, launching Playwright Chromium (`page.pdf({ format: "A4", printBackground: true })`), and returning binary PDF stream (`application/pdf`) with `Content-Disposition: attachment; filename="wraithjs-security-report-*.pdf"`.
+  - `apps/web/app/api/reports/[scanId]/pdf/route.ts`: Public API route alias.
+  - `apps/web/app/(dashboard)/reports/ReportsClient.tsx` & `page.tsx`: Interactive Reports Center listing completed audits, risk gauges, search filter, "View Report" action, and "Download PDF" action with loading spinner.
+  - `apps/web/app/(dashboard)/reports/[scanId]/ReportViewerClient.tsx` & `page.tsx`: Comprehensive report viewer with executive risk cards, target assessment bar, findings table with `<SeverityBadge>` and `<RedactedValue>`, category-by-category remediation cards, and one-click PDF download.
+  - `test-phase7-dod.mjs`: Complete automated Definition of Done verification test suite.
+- **Verification Results**:
+  - `test-phase7-dod.mjs` passed 7/7 test phases:
+    1. Authenticated successfully with signed session cookie.
+    2. Scan created and completed with 4 findings against local fixture.
+    3. Finding marked as ignored to verify exclusion from PDF per Phase 3 rules.
+    4. PDF generated via Playwright: `GET /api/internal/reports/[scanId]/pdf`.
+    5. Valid PDF generated: 142,696 bytes, magic header `%PDF-`, structural markers (`/Type /Catalog`, `/Pages`, `%%EOF`) intact.
+    6. Hard Gate Rule #4 Verified: Zero plaintext secrets present in PDF binary or inflated streams.
+    7. UI pages (`/reports` and `/reports/[scanId]`) rendered successfully (HTTP 200), clean redaction, remediation guidance, ignored finding excluded, Playwright browser download triggered successfully (`wraithjs-security-report-*.pdf`), and public API alias verified.
+  - Regression verification passing 100%: `test-phase0-dod.mjs`, `test-phase1-dod.mjs`, `test-phase2-dod.mjs`, `test-phase3-dod.mjs`, `test-phase4-dod.mjs`, `test-phase5-dod.mjs`, `test-phase6-dod.mjs`, and `npm run test --workspace=@wraithjs/shared` (10/10 tests).
+  - Both `@wraithjs/web` and `@wraithjs/worker` compile cleanly with zero TypeScript errors.
+  - Visual verification captured via browser subagent:
+    - Reports Center: `reports_overview_1788800067673.png`
+    - Security Audit Report Viewer: `security_audit_report_1788800125199.png`
+    - Video Recording: `phase7_reports_demo_1788800023769.webp`
+- **Next**: Phase 8 (Attack Surface Monitoring).
+
+
 
 
 

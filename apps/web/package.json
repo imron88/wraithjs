@@ -11,13 +11,14 @@
   },
   "dependencies": {
     "@wraithjs/db": "*",
-    "@wraithjs/shared": "*",
     "@wraithjs/rules": "*",
+    "@wraithjs/shared": "*",
+    "clsx": "^2.1.1",
+    "lucide-react": "^0.475.0",
     "next": "^15.2.1",
+    "playwright": "^1.63.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "lucide-react": "^0.475.0",
-    "clsx": "^2.1.1",
     "tailwind-merge": "^3.0.2"
   },
   "devDependencies": {
