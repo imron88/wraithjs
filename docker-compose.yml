@@ -15,6 +15,8 @@ services:
       - APP_ENCRYPTION_KEY=${APP_ENCRYPTION_KEY:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
       - ADMIN_EMAIL=${ADMIN_EMAIL:-admin@wraithjs.local}
       - ADMIN_PASSWORD=${ADMIN_PASSWORD:-wraithjs_admin_password_change_me}
+      - PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+      - PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium
     volumes:
       - db_data:/data
     restart: unless-stopped
@@ -27,6 +29,8 @@ services:
       - NODE_ENV=production
       - DATABASE_URL=file:/data/wraithjs.db
       - APP_ENCRYPTION_KEY=${APP_ENCRYPTION_KEY:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
+      - PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+      - PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium
     volumes:
       - db_data:/data
     depends_on:

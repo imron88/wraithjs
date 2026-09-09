@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { NextResponse } from "next/server";
 import { prisma } from "@wraithjs/db";
 import { chromium } from "playwright";
@@ -63,8 +64,8 @@ export async function GET(
         category: f.category,
         severity: f.severity,
         confidence: f.confidence,
-        redactedValue: f.redactedValue,
         fileLine: f.fileLine,
+        redactedValue: f.redactedValue,
         rawSnippet: f.rawSnippet,
         status: f.status,
         aiImpact: f.aiImpact,
@@ -79,7 +80,12 @@ export async function GET(
     // Launch Playwright Chromium to generate PDF
     let browser = null;
     try {
+      const executablePath =
+        process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
+        (process.platform === "linux" && fs.existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined);
+
       browser = await chromium.launch({
+        executablePath,
         headless: true,
         args: [
           "--no-sandbox",

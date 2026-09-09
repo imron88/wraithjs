@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import { LiveHost } from "../enumerator/types.js";
 import { CrawledAsset, CrawlOptions, crawlLiveHostJs } from "./staticCrawler.js";
@@ -35,7 +36,13 @@ export async function deepCrawlLiveHostJs(
 
   try {
     await onEvent(`Launching headless Chromium for deep dynamic crawling...`);
+
+    const executablePath =
+      process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
+      (process.platform === "linux" && fs.existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined);
+
     browser = await chromium.launch({
+      executablePath,
       headless: true,
       args: [
         "--no-sandbox",
