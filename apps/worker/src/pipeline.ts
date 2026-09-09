@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { prisma } from "@wraithjs/db";
-import { loadConfig, encryptData, computeScanDiff } from "@wraithjs/shared";
+import { loadConfig, encryptData, decryptData, computeScanDiff } from "@wraithjs/shared";
 import { enumeratePassiveSubdomains } from "./enumerator/sources/index.js";
 import { filterLiveHosts } from "./enumerator/liveFilter.js";
 import { fingerprintWaf, getAdaptiveDelayMs } from "./waf/wafFingerprint.js";
@@ -10,6 +10,12 @@ import { SourceMapResolver } from "./sourcemap/resolver.js";
 import { detectSecretsInAsset } from "./detector/secretDetector.js";
 import { extractEndpointsInAsset } from "./endpoints/extractor.js";
 import { dispatchWebhooksForEvent, dispatchSlackAlert } from "./webhook/dispatcher.js";
+import {
+  probeHostFavicon,
+  clusterHostsByFavicon,
+  queryShodanFavicon,
+  HostFaviconResult,
+} from "./favicon/faviconCluster.js";
 
 export class ScanCancelledError extends Error {
   constructor(message = "Scan cancelled by user") {
@@ -204,6 +210,7 @@ async function persistFinding(finding: any, assetId: string, scanId: string) {
       encryptedValue,
       fileLine: finding.fileLine,
       rawSnippet: finding.rawSnippet,
+      metadata: finding.metadata || null,
       status: "active",
     },
   });
@@ -490,6 +497,7 @@ export async function runScanPipeline(scanId: string): Promise<void> {
   let detectedWafGlobal = "None Detected";
   let totalCrawledAssets = 0;
   let totalFindingsCount = 0;
+  const allFaviconResults: HostFaviconResult[] = [];
 
   // Persist all discovered live hosts to DB immediately
   const hostRecordIds = new Map<string, string>();
@@ -551,12 +559,29 @@ export async function runScanPipeline(scanId: string): Promise<void> {
       // continue
     }
 
+    // Probe Favicon (Phase 13)
+    const faviconRes = await probeHostFavicon(host);
+    allFaviconResults.push(faviconRes);
+
     const hostRecordId = hostRecordIds.get(`${host.hostname}:${host.port}`);
-    if (hostRecordId && hostWaf !== "None Detected") {
+    if (hostRecordId) {
       await prisma.host.update({
         where: { id: hostRecordId },
-        data: { wafFingerprint: hostWaf },
+        data: {
+          ...(hostWaf !== "None Detected" ? { wafFingerprint: hostWaf } : {}),
+          ...(faviconRes.hash !== null
+            ? { faviconHash: faviconRes.hash, faviconPath: faviconRes.path }
+            : {}),
+        },
       });
+    }
+
+    if (faviconRes.hash !== null) {
+      await logEvent(
+        scanId,
+        `Discovered favicon for ${host.hostname}:${host.port} (mmh3: ${faviconRes.hash}${faviconRes.matchedSoftware ? `, matched: ${faviconRes.matchedSoftware.name}` : ""})`,
+        "crawl"
+      );
     }
 
     // 4. Crawl JavaScript Assets
@@ -657,7 +682,65 @@ export async function runScanPipeline(scanId: string): Promise<void> {
     }).catch(() => {});
   }
 
-  // 6. Update Scan metrics and status
+  // 6. Favicon Asset Clustering (Phase 13)
+  const faviconClusters = clusterHostsByFavicon(allFaviconResults);
+  if (faviconClusters.length > 0) {
+    await logEvent(
+      scanId,
+      `Identified ${faviconClusters.length} favicon asset cluster(s)`,
+      "detect"
+    );
+
+    let shodanKey: string | null = null;
+    try {
+      const shodanSetting = await prisma.setting.findUnique({
+        where: { key: "shodan_config" },
+      });
+      if (shodanSetting?.encryptedValue) {
+        const encKey =
+          process.env.APP_ENCRYPTION_KEY || "wraithjs_local_dev_encryption_key_32_bytes_long_ok";
+        const decrypted = decryptData(shodanSetting.encryptedValue, encKey);
+        const parsed = JSON.parse(decrypted);
+        if (parsed.apiKey) shodanKey = parsed.apiKey;
+      }
+    } catch {}
+
+    for (const cluster of faviconClusters) {
+      let shodanTotal: number | null = null;
+      if (shodanKey) {
+        shodanTotal = (await queryShodanFavicon(cluster.hash, shodanKey))?.total ?? null;
+      }
+
+      const clusterTitle = cluster.matchedSoftware
+        ? `Favicon: ${cluster.hash} (${cluster.matchedSoftware.name})`
+        : `Favicon: ${cluster.hash}`;
+
+      const snippetObj = {
+        hash: cluster.hash,
+        dork: cluster.dork,
+        hosts: cluster.hosts,
+        matchedSoftware: cluster.matchedSoftware?.name || null,
+        shodanTotal,
+      };
+
+      await prisma.finding.create({
+        data: {
+          scanId,
+          category: "AssetCluster",
+          severity: cluster.matchedSoftware ? "medium" : "info",
+          confidence: "high",
+          redactedValue: clusterTitle,
+          fileLine: cluster.hosts.join(", "),
+          rawSnippet: JSON.stringify(snippetObj, null, 2),
+          metadata: JSON.stringify(snippetObj),
+          status: "active",
+        },
+      });
+      totalFindingsCount++;
+    }
+  }
+
+  // 7. Update Scan metrics and status
   await assertNotCancelled(scanId);
   await prisma.scan.update({
     where: { id: scanId },

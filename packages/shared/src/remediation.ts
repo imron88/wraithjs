@@ -75,6 +75,18 @@ export const CATEGORY_REMEDIATIONS: Record<string, RemediationGuide> = {
       "If the string is an innocent hash, asset identifier, or mock fixture, mark the finding as 'Ignored' in WraithJS with the reason note 'Known False Positive'.",
     ],
   },
+  "AssetCluster": {
+    category: "AssetCluster",
+    title: "Favicon Hash Asset Cluster & Infrastructure Exposure",
+    impact:
+      "Hosts sharing the same favicon hash (Shodan mmh3) indicate shared software stacks, internal administrative panels, or shadow-IT environments that may lack proper access controls.",
+    steps: [
+      "Review the clustered hostnames to identify whether any represent unmonitored, legacy, or staging environments.",
+      "If the favicon matches a known administrative panel (e.g. cPanel, phpMyAdmin, Spring Boot Actuator), ensure it is shielded behind a VPN, corporate SSO, or IP whitelist.",
+      "Use the generated Shodan dork string (http.favicon.hash:<hash>) to investigate potential external exposures across the public internet.",
+      "Decommission obsolete hostnames and enforce uniform authentication across all clustered assets.",
+    ],
+  },
 };
 
 export const DEFAULT_REMEDIATION: RemediationGuide = {

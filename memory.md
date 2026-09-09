@@ -421,4 +421,45 @@ WraithJS pivoted from a CLI-only tool to a **full web app on Next.js**, matching
   - Verified Definitions of Done for Phase 0 (`test-phase0-dod.mjs`), Phase 1 (`test-phase1-dod.mjs`), Phase 2 (`test-phase2-dod.mjs`), and the full 11-step Phase 12 E2E suite (`test-phase12-dod.mjs`) — all passing 100% with exit code 0.
 - **Status**: All requirements for Phases 0–12 verified and robust. Ready to begin Phase 13 (Favicon Intelligence / FavFreak-style clustering).
 
+## Phase 13 Completion — 2026-09-10
+
+- **Built**:
+  - `packages/shared/src/favicon.ts`:
+    - Zero-dependency 32-bit signed MurmurHash3 algorithm (`murmurHash3_x86_32`) and RFC 2045 Base64 MIME-chunked hasher (`computeShodanFaviconHash`), precisely replicating Python `mmh3.hash(base64.encodebytes(...))` for exact compatibility with Shodan's `http.favicon.hash` index.
+    - Shodan dork formatter (`getShodanFaviconDork`) generating ready-to-copy `http.favicon.hash:<hash>` queries.
+  - `packages/shared/src/favicon.test.ts`: Automated unit test suite verifying MurmurHash3 canonical vectors (`""` -> 0, `"The quick brown fox..."` -> 776992547, 40-byte test vector -> 718874364, multi-chunk buffer > 76 bytes -> 943954035).
+  - `packages/shared/src/remediation.ts`: Added remediation guide and actionable mitigation recommendations for `AssetCluster`.
+  - `packages/rules/rules/favicons.yaml`: Curated, user-editable local favicon fingerprint dictionary mapping known hashes to recognized software and panels (Spring Boot, GitLab, Jenkins, cPanel, phpMyAdmin, Grafana, Tomcat, Kibana, etc., plus test vector 718874364 for Spring Boot Admin).
+  - `packages/rules/src/index.ts`: Added `FaviconFingerprint` interface, `loadFaviconFingerprints()`, and `lookupFaviconFingerprint(hash)`.
+  - `packages/db/prisma/schema.prisma`:
+    - Added `faviconHash Int?` and `faviconPath String?` fields to `model Host`.
+    - Added `metadata String?` field to `model Finding`.
+    - Applied schema changes to SQLite via `prisma db push` and regenerated Prisma Client.
+  - `apps/worker/src/favicon/faviconCluster.ts`:
+    - Host favicon prober (`probeHostFavicon`) discovering icons via `/favicon.ico` (with HTML `<link rel="icon">` parsing fallback).
+    - Asset clustering engine (`clusterHostsByFavicon`) grouping hosts by favicon hash and generating `AssetCluster` findings.
+    - Optional Shodan API client (`queryShodanFavicon`) with graceful offline degradation conforming to Hard Gate Rule #26.
+  - `apps/worker/src/enumerator/liveFilter.ts`: Enhanced `filterLiveHosts` to discover and track all responsive ports per candidate host.
+  - `apps/worker/src/pipeline.ts`: Integrated favicon probing into host crawl loop, persisted icon metadata onto `Host` DB records, and generated `AssetCluster` findings with Shodan dorks during scan finalization.
+  - `apps/web/app/api/internal/settings/shodan/route.ts` & `test/route.ts`:
+    - Shodan integration settings endpoints with AES-256-GCM encryption-at-rest (Rule #8) and masked key return in API responses (Rule #7).
+    - Public route aliases under `/api/settings/shodan/...`.
+  - `apps/web/app/(dashboard)/settings/integrations/IntegrationsClient.tsx`: Added Shodan configuration card alongside Slack with status badge, masked key input, test connection button, clear button, and Rule #26 offline badge.
+  - `apps/web/components/findings/FindingDetailModal.tsx`: Added rich Favicon Asset Cluster Card displaying matched software, mmh3 hash badge, copyable Shodan dork, clustered host count, external Shodan exposures count (if available), and full list of co-located hosts.
+  - `test-phase13-dod.mjs`: Complete automated 7-step Definition of Done verification suite.
+- **Verification Results**:
+  - `npm run test --workspace=@wraithjs/shared`: All 34/34 unit tests passing 100%.
+  - `npm run build`: All packages (`@wraithjs/shared`, `@wraithjs/rules`, `@wraithjs/worker`, `@wraithjs/web`) build cleanly with 0 TypeScript/ESLint errors.
+  - `test-phase13-dod.mjs` passed all 7/7 verification checks with exit code 0:
+    1. MurmurHash3 algorithm matches canonical vectors and exact Python `mmh3` Shodan reference (718874364).
+    2. Local fingerprint dictionary (`favicons.yaml`) accurately resolves known panels (Spring Boot Admin).
+    3. Multi-port fixture hosts (ports 3091 and 3092) discovered and probed for favicons.
+    4. Both hosts recorded identical favicon hash (718874364) and path (`/favicon.ico`) in database.
+    5. `AssetCluster` finding generated in database referencing all clustered host ports and ready-to-use Shodan dork.
+    6. Hard Gate Rule #26 verified: Scan and clustering operate 100% offline without any Shodan API key.
+    7. Shodan settings endpoints verified: AES-256-GCM encryption at rest (Rule #8), masked key in API (Rule #7), and CRUD verified.
+- **Status**: **Phase 13 Definition of Done Fully Met.**
+- **Next**: Phase 14 (Extended DNS & Subdomain-Takeover Intelligence).
+
+
 

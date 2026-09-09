@@ -1,0 +1,84 @@
+# Known Favicon Shodan MurmurHash3 Fingerprint Dictionary
+# Maps mmh3 hashes to recognized software, administrative consoles, and frameworks.
+# Rule #14: Rule packs are data files, not code. User-editable.
+
+fingerprints:
+  - hash: 718874364
+    name: "Spring Boot Admin"
+    category: "Admin Panel"
+    description: "Spring Boot Admin Management Dashboard"
+
+  - hash: 116323821
+    name: "Spring Boot"
+    category: "Framework / Application"
+    description: "Default Spring Boot Whitelabel / Actuator favicon"
+
+  - hash: 1278323681
+    name: "GitLab"
+    category: "DevOps / VCS"
+    description: "GitLab self-hosted instance"
+
+  - hash: 81586312
+    name: "Jenkins"
+    category: "CI/CD"
+    description: "Jenkins Automation Server"
+
+  - hash: -1007807204
+    name: "cPanel"
+    category: "Admin Panel"
+    description: "cPanel Web Hosting Management interface"
+
+  - hash: -2057558656
+    name: "phpMyAdmin"
+    category: "Database Panel"
+    description: "phpMyAdmin Web Database Administration"
+
+  - hash: -335242539
+    name: "Grafana"
+    category: "Monitoring"
+    description: "Grafana Observability Dashboard"
+
+  - hash: 708303498
+    name: "Kubernetes Dashboard"
+    category: "Container Orchestration"
+    description: "Kubernetes Web UI Dashboard"
+
+  - hash: -1250474345
+    name: "Apache Tomcat"
+    category: "Web Server / Application Server"
+    description: "Apache Tomcat default management interface"
+
+  - hash: -1213742451
+    name: "Kibana"
+    category: "Monitoring / Logs"
+    description: "Elasticsearch Kibana Dashboard"
+
+  - hash: 516963091
+    name: "RabbitMQ"
+    category: "Message Broker"
+    description: "RabbitMQ Management Console"
+
+  - hash: -127455077
+    name: "Traefik"
+    category: "Reverse Proxy"
+    description: "Traefik Proxy Dashboard"
+
+  - hash: 999357577
+    name: "GitBucket"
+    category: "DevOps / VCS"
+    description: "GitBucket self-hosted Git platform"
+
+  - hash: -1449782823
+    name: "HashiCorp Consul"
+    category: "Service Mesh / Discovery"
+    description: "Consul Web UI"
+
+  - hash: 13881245
+    name: "HashiCorp Vault"
+    category: "Secrets Management"
+    description: "Vault Web UI"
+
+  - hash: 1729424887
+    name: "SonarQube"
+    category: "Code Quality"
+    description: "SonarQube Code Analysis Server"

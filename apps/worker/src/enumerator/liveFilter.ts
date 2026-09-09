@@ -24,7 +24,7 @@ export async function filterLiveHosts(
   for (let i = 0; i < candidateSlice.length; i += CONCURRENCY) {
     const chunk = candidateSlice.slice(i, i + CONCURRENCY);
     const settled = await Promise.allSettled(
-      chunk.map(async (candidate): Promise<LiveHost | null> => {
+      chunk.map(async (candidate): Promise<LiveHost[]> => {
         const cleanHost = candidate.hostname.replace(/^\[|\]$/g, "");
         let resolvedIp = "";
 
@@ -48,13 +48,15 @@ export async function filterLiveHosts(
             }
           }
         } catch {
-          return null;
+          return [];
         }
 
-        if (!resolvedIp) return null;
+        if (!resolvedIp) return [];
 
         // 2. HTTP/HTTPS reachability probe
         const hostForUrl = cleanHost.includes(":") ? `[${cleanHost}]` : cleanHost;
+
+        const candidateLiveHosts: LiveHost[] = [];
 
         for (const port of defaultPorts) {
           const protocols: Array<"https" | "http"> = port === 443 ? ["https", "http"] : ["http", "https"];
@@ -77,13 +79,14 @@ export async function filterLiveHosts(
               }
 
               if (res && res.status < 500) {
-                return {
+                candidateLiveHosts.push({
                   hostname: cleanHost,
                   ip: resolvedIp,
                   port,
                   protocol: proto,
                   alive: true,
-                };
+                });
+                break; // Port is alive, avoid duplicate entry on alternative protocol
               }
             } catch {
               // Port unreachable
@@ -91,13 +94,13 @@ export async function filterLiveHosts(
           }
         }
 
-        return null;
+        return candidateLiveHosts;
       })
     );
 
     for (const res of settled) {
-      if (res.status === "fulfilled" && res.value) {
-        liveHosts.push(res.value);
+      if (res.status === "fulfilled" && Array.isArray(res.value)) {
+        liveHosts.push(...res.value);
       }
     }
   }

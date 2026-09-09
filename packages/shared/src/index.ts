@@ -8,3 +8,4 @@ export * from "./ai/index.js";
 export * from "./rateLimit.js";
 export * from "./depcheck.js";
 export * from "./webhook.js";
+export * from "./favicon.js";

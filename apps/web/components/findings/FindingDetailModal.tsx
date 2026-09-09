@@ -58,6 +58,7 @@ export function FindingDetailModal({
 }: FindingDetailModalProps) {
   const [restoring, setRestoring] = useState(false);
   const [copiedSnippet, setCopiedSnippet] = useState(false);
+  const [copiedDork, setCopiedDork] = useState(false);
   const [analyzingAI, setAnalyzingAI] = useState(false);
   const [aiData, setAiData] = useState<{
     impact?: string | null;
@@ -66,6 +67,20 @@ export function FindingDetailModal({
     rank?: number | null;
   } | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
+
+  let clusterMeta: {
+    hash?: number;
+    dork?: string;
+    hosts?: string[];
+    matchedSoftware?: string | null;
+    shodanTotal?: number | null;
+  } | null = null;
+
+  if (finding?.category === "AssetCluster" && finding.rawSnippet) {
+    try {
+      clusterMeta = JSON.parse(finding.rawSnippet);
+    } catch {}
+  }
 
   // Sync AI state whenever finding changes
   React.useEffect(() => {
@@ -190,6 +205,70 @@ export function FindingDetailModal({
               </span>
             </div>
           </div>
+
+          {/* Favicon Asset Cluster Card (Phase 13) */}
+          {clusterMeta && (
+            <div className="p-4 rounded-lg bg-[#0a0d14] border border-cyan-800/50 space-y-3 font-mono text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-cyan-400 font-semibold flex items-center gap-1.5">
+                  <Globe className="w-3.5 h-3.5" />
+                  Favicon Intelligence & Shodan Dork
+                </span>
+                {clusterMeta.matchedSoftware && (
+                  <span className="px-2 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-700/60 text-[10px]">
+                    {clusterMeta.matchedSoftware}
+                  </span>
+                )}
+              </div>
+
+              <div className="space-y-1">
+                <span className="text-[11px] text-slate-400 block">Shodan Query Dork:</span>
+                <div className="flex items-center justify-between p-2 rounded bg-black border border-slate-800">
+                  <code className="text-cyan-300 text-xs">{clusterMeta.dork}</code>
+                  <button
+                    onClick={() => {
+                      navigator.clipboard.writeText(clusterMeta?.dork || "");
+                      setCopiedDork(true);
+                      setTimeout(() => setCopiedDork(false), 2000);
+                    }}
+                    className="text-[11px] text-slate-400 hover:text-slate-200 flex items-center gap-1 px-2 py-1 rounded bg-slate-900 border border-slate-700"
+                  >
+                    {copiedDork ? (
+                      <>
+                        <Check className="w-3 h-3 text-emerald-400" />
+                        <span className="text-emerald-400">Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3" />
+                        <span>Copy Dork</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {clusterMeta.hosts && clusterMeta.hosts.length > 0 && (
+                <div className="space-y-1">
+                  <span className="text-[11px] text-slate-400 block">Clustered Infrastructure Hosts:</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {clusterMeta.hosts.map((h: string) => (
+                      <span key={h} className="px-2 py-0.5 rounded bg-slate-900 text-slate-200 border border-slate-800 text-[11px]">
+                        {h}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {typeof clusterMeta.shodanTotal === "number" && (
+                <div className="text-[11px] text-slate-400 pt-1 border-t border-slate-800 flex items-center justify-between">
+                  <span>Internet-wide exposures indexed by Shodan:</span>
+                  <span className="text-cyan-400 font-semibold">{clusterMeta.shodanTotal} host(s)</span>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Code Snippet Context */}
           {finding.rawSnippet && (

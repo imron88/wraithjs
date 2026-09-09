@@ -92,3 +92,65 @@ export function loadDetectionRules(rulesDir?: string): DetectionRule[] {
 
   return allRules.length > 0 ? allRules : DEFAULT_RULES;
 }
+
+export interface FaviconFingerprint {
+  hash: number;
+  name: string;
+  category: string;
+  description?: string;
+}
+
+let cachedFaviconFingerprints: FaviconFingerprint[] | null = null;
+
+export function loadFaviconFingerprints(rulesDir?: string): FaviconFingerprint[] {
+  if (cachedFaviconFingerprints) {
+    return cachedFaviconFingerprints;
+  }
+
+  const candidateDirs = [
+    rulesDir,
+    path.resolve(process.cwd(), "packages/rules/rules"),
+    path.resolve(process.cwd(), "../rules/rules"),
+    path.resolve(process.cwd(), "../../packages/rules/rules"),
+    path.resolve(import.meta.dirname, "../rules"),
+  ].filter(Boolean) as string[];
+
+  let targetDir = "";
+  for (const dir of candidateDirs) {
+    if (fs.existsSync(dir)) {
+      targetDir = dir;
+      break;
+    }
+  }
+
+  if (!targetDir) {
+    return [];
+  }
+
+  const faviconFile = path.join(targetDir, "favicons.yaml");
+  if (!fs.existsSync(faviconFile)) {
+    return [];
+  }
+
+  try {
+    const content = fs.readFileSync(faviconFile, "utf8");
+    const parsed = yaml.parse(content) as { fingerprints?: FaviconFingerprint[] };
+    if (Array.isArray(parsed?.fingerprints)) {
+      cachedFaviconFingerprints = parsed.fingerprints;
+      return cachedFaviconFingerprints;
+    }
+  } catch (err) {
+    console.warn("[Rules] Failed to parse favicons.yaml:", err);
+  }
+
+  return [];
+}
+
+export function lookupFaviconFingerprint(
+  hash: number,
+  rulesDir?: string
+): FaviconFingerprint | null {
+  const list = loadFaviconFingerprints(rulesDir);
+  return list.find((f) => f.hash === hash) || null;
+}
+
