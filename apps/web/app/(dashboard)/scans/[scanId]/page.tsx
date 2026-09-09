@@ -10,19 +10,24 @@ export default async function ScanDetailPage(props: {
 }) {
   const { scanId } = await props.params;
 
-  const scan = await prisma.scan.findUnique({
-    where: { id: scanId },
-    include: {
-      target: true,
-      findings: {
-        orderBy: { createdAt: "desc" },
-        take: 50,
+  const [scan, liveAssetCount, liveFindingCount, liveHostCount] = await Promise.all([
+    prisma.scan.findUnique({
+      where: { id: scanId },
+      include: {
+        target: true,
+        findings: {
+          orderBy: { createdAt: "desc" },
+          take: 50,
+        },
+        events: {
+          orderBy: { ts: "asc" },
+        },
       },
-      events: {
-        orderBy: { ts: "asc" },
-      },
-    },
-  });
+    }),
+    prisma.asset.count({ where: { host: { scanId } } }).catch(() => 0),
+    prisma.finding.count({ where: { scanId } }).catch(() => 0),
+    prisma.host.count({ where: { scanId, alive: true } }).catch(() => 0),
+  ]);
 
   if (!scan) {
     notFound();
@@ -38,9 +43,9 @@ export default async function ScanDetailPage(props: {
     finishedAt: scan.finishedAt ? scan.finishedAt.toISOString() : null,
     wafFingerprint: scan.wafFingerprint,
     totalSubdomains: scan.totalSubdomains,
-    aliveSubdomains: scan.aliveSubdomains,
-    jsFilesCrawled: scan.jsFilesCrawled,
-    findingsCount: scan.findingsCount,
+    aliveSubdomains: Math.max(scan.aliveSubdomains, liveHostCount),
+    jsFilesCrawled: Math.max(scan.jsFilesCrawled, liveAssetCount),
+    findingsCount: Math.max(scan.findingsCount, liveFindingCount),
     error: scan.error,
     target: {
       id: scan.target.id,

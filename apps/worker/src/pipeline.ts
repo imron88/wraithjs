@@ -645,6 +645,15 @@ export async function runScanPipeline(scanId: string): Promise<void> {
         totalFindingsCount++;
       }
     }
+
+    // Update live counters in DB after processing each host
+    await prisma.scan.update({
+      where: { id: scanId },
+      data: {
+        jsFilesCrawled: totalCrawledAssets,
+        findingsCount: totalFindingsCount,
+      },
+    }).catch(() => {});
   }
 
   // 6. Update Scan metrics and status

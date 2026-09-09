@@ -83,26 +83,36 @@ export async function GET(
             }
           }
 
-          // 2. Fetch current scan status and metrics
-          const currentScan = await prisma.scan.findUnique({
-            where: { id: scanId },
-            select: {
-              id: true,
-              status: true,
-              mode: true,
-              wafFingerprint: true,
-              totalSubdomains: true,
-              aliveSubdomains: true,
-              jsFilesCrawled: true,
-              findingsCount: true,
-              startedAt: true,
-              finishedAt: true,
-              error: true,
-            },
-          });
+          // 2. Fetch current scan status and live metrics
+          const [currentScan, liveAssetCount, liveFindingCount, liveHostCount] = await Promise.all([
+            prisma.scan.findUnique({
+              where: { id: scanId },
+              select: {
+                id: true,
+                status: true,
+                mode: true,
+                wafFingerprint: true,
+                totalSubdomains: true,
+                aliveSubdomains: true,
+                jsFilesCrawled: true,
+                findingsCount: true,
+                startedAt: true,
+                finishedAt: true,
+                error: true,
+              },
+            }),
+            prisma.asset.count({ where: { host: { scanId } } }).catch(() => 0),
+            prisma.finding.count({ where: { scanId } }).catch(() => 0),
+            prisma.host.count({ where: { scanId, alive: true } }).catch(() => 0),
+          ]);
 
           if (currentScan) {
-            sendEvent("scan_status", currentScan);
+            sendEvent("scan_status", {
+              ...currentScan,
+              aliveSubdomains: Math.max(currentScan.aliveSubdomains, liveHostCount),
+              jsFilesCrawled: Math.max(currentScan.jsFilesCrawled, liveAssetCount),
+              findingsCount: Math.max(currentScan.findingsCount, liveFindingCount),
+            });
 
             // Check for terminal state
             if (["completed", "failed", "cancelled"].includes(currentScan.status)) {
