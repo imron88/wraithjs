@@ -75,7 +75,7 @@ async function finalizeScanCompletion(scanId: string, targetId: string): Promise
     if (!currentScan) return;
 
     if (prevScan) {
-      const diff = computeScanDiff(prevScan.findings, currentScan.findings);
+      const diff = computeScanDiff(currentScan.findings, prevScan.findings);
       await prisma.target.update({
         where: { id: targetId },
         data: {
@@ -516,7 +516,7 @@ export async function runScanPipeline(scanId: string): Promise<void> {
   });
 
   // Limit how many hosts are crawled in domain/smart mode to avoid endless crawls on large enterprise domains
-  const maxCrawlHosts = mode === "deep" ? 50 : 15;
+  const maxCrawlHosts = mode === "deep" ? 30 : 6;
   const hostsToProcess = prioritizedHosts.slice(0, maxCrawlHosts);
 
   // 3. Process each live host
@@ -564,7 +564,8 @@ export async function runScanPipeline(scanId: string): Promise<void> {
     const isDeepCrawl = mode === "deep" || Boolean(modeConfig.deepCrawl);
 
     let crawledAssets: any[] = [];
-    const remainingBudget = Math.max(1, modeConfig.maxJsUrls - totalCrawledAssets);
+    const perHostMax = mode === "deep" ? 250 : 40;
+    const remainingBudget = Math.min(perHostMax, Math.max(1, modeConfig.maxJsUrls - totalCrawledAssets));
 
     if (isDeepCrawl) {
       await logEvent(

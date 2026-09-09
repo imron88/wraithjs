@@ -19,7 +19,7 @@ export async function GET(request: Request) {
       include: {
         scans: {
           orderBy: { createdAt: "desc" },
-          take: 2,
+          take: 5,
           select: {
             id: true,
             status: true,
@@ -35,8 +35,11 @@ export async function GET(request: Request) {
     });
 
     const formattedTargets = targets.map((t) => {
+      const activeScan = t.scans.find((s) => s.status === "running" || s.status === "queued") || null;
+      const completedScans = t.scans.filter((s) => s.status === "completed");
+      const latestCompletedScan = completedScans[0] || null;
+      const previousScan = completedScans[1] || null;
       const latestScan = t.scans[0] || null;
-      const previousScan = t.scans[1] || null;
 
       return {
         id: t.id,
@@ -54,6 +57,8 @@ export async function GET(request: Request) {
         createdAt: t.createdAt,
         updatedAt: t.updatedAt,
         latestScan,
+        latestCompletedScan,
+        activeScan,
         previousScan,
       };
     });

@@ -183,6 +183,14 @@ export function DiffModal({ isOpen, onClose, scanId, targetValue }: DiffModalPro
           </div>
         ) : diffData ? (
           <div className="flex-1 overflow-y-auto flex flex-col min-h-0">
+            {diffData.currentScan.status !== "completed" && (
+              <div className="px-5 py-2.5 bg-amber-500/10 border-b border-amber-500/30 text-amber-300 text-xs flex items-center gap-2 font-mono">
+                <Loader2 className="w-4 h-4 animate-spin text-amber-400 flex-shrink-0" />
+                <span>
+                  Notice: This scan is currently <strong>{diffData.currentScan.status}</strong>. Findings and regression delta reflect discoveries so far and will finalize upon completion.
+                </span>
+              </div>
+            )}
             {/* Comparison Overview Bar */}
             <div className="grid grid-cols-2 gap-4 p-5 bg-neutral-900/30 border-b border-neutral-800/60 text-xs">
               <div className="p-3 rounded-lg bg-neutral-900/60 border border-neutral-800 flex flex-col gap-1.5">

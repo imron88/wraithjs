@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import {
   Activity,
@@ -20,6 +20,7 @@ import {
   Trash2,
   X,
   AlertCircle,
+  Loader2,
 } from "lucide-react";
 import { DiffModal } from "@/components/history/DiffModal";
 
@@ -47,6 +48,23 @@ export interface MonitoredTargetItem {
     createdAt: string;
     startedAt?: string | null;
     finishedAt?: string | null;
+  } | null;
+  latestCompletedScan?: {
+    id: string;
+    status: string;
+    mode: string;
+    findingsCount: number;
+    wafFingerprint?: string | null;
+    createdAt: string;
+    startedAt?: string | null;
+    finishedAt?: string | null;
+  } | null;
+  activeScan?: {
+    id: string;
+    status: string;
+    mode: string;
+    findingsCount: number;
+    createdAt: string;
   } | null;
   previousScan?: {
     id: string;
@@ -94,6 +112,20 @@ export function MonitoringClient({ initialTargets }: MonitoringClientProps) {
       console.error("Failed to refresh targets:", err);
     }
   };
+
+  // Auto-poll targets if any scan is running or queued
+  useEffect(() => {
+    const hasActiveScan = targets.some(
+      (t) => Boolean(t.activeScan) || t.latestScan?.status === "running" || t.latestScan?.status === "queued"
+    );
+    if (!hasActiveScan) return;
+
+    const timer = setInterval(() => {
+      refreshTargets();
+    }, 4000);
+
+    return () => clearInterval(timer);
+  }, [targets]);
 
   // Trigger Immediate Scan ("Check Now")
   const handleTriggerScan = async (target: MonitoredTargetItem) => {
@@ -189,8 +221,9 @@ export function MonitoringClient({ initialTargets }: MonitoringClientProps) {
 
   // Open Diff Modal
   const openDiff = (target: MonitoredTargetItem) => {
-    if (target.latestScan) {
-      setDiffScanId(target.latestScan.id);
+    const scanToDiff = target.latestCompletedScan || target.latestScan;
+    if (scanToDiff) {
+      setDiffScanId(scanToDiff.id);
       setDiffTargetValue(target.value);
       setIsDiffModalOpen(true);
     }
@@ -390,7 +423,8 @@ export function MonitoringClient({ initialTargets }: MonitoringClientProps) {
         <div className="grid grid-cols-1 gap-4 font-mono">
           {filteredTargets.map((target) => {
             const hasDeltas = target.lastDiffNewCount > 0;
-            const isQueued = triggeringTargetId === target.id || target.latestScan?.status === "queued" || target.latestScan?.status === "running";
+            const activeScan = target.activeScan || (target.latestScan?.status === "queued" || target.latestScan?.status === "running" ? target.latestScan : null);
+            const isQueued = triggeringTargetId === target.id || Boolean(activeScan);
 
             return (
               <div
@@ -437,10 +471,10 @@ export function MonitoringClient({ initialTargets }: MonitoringClientProps) {
                           {target.isMonitored ? formatCountdown(target.nextRunAt) : "Paused"}
                         </span>
                       </div>
-                      {target.latestScan && (
+                      {(target.latestCompletedScan || target.latestScan) && (
                         <div>
                           <span className="text-slate-500">Total Findings: </span>
-                          <span className="text-slate-200">{target.latestScan.findingsCount}</span>
+                          <span className="text-slate-200">{(target.latestCompletedScan || target.latestScan)!.findingsCount}</span>
                         </div>
                       )}
                     </div>
@@ -455,10 +489,11 @@ export function MonitoringClient({ initialTargets }: MonitoringClientProps) {
                           <div className="text-xs font-bold">+{target.lastDiffNewCount} New Finding(s)</div>
                           <div className="text-[10px] text-rose-300/80">Surface change detected</div>
                         </div>
-                        {target.latestScan && (
+                        {(target.latestCompletedScan || target.latestScan) && (
                           <button
                             onClick={() => openDiff(target)}
-                            className="ml-2 px-2 py-1 rounded bg-rose-500/20 hover:bg-rose-500/30 text-[11px] font-bold transition flex items-center gap-1"
+                            className="ml-2 px-2.5 py-1 rounded bg-rose-500/20 hover:bg-rose-500/30 text-[11px] font-bold transition flex items-center gap-1 text-rose-300 hover:text-rose-100"
+                            title="Inspect regression diff"
                           >
                             <GitCompare className="w-3 h-3" /> Diff
                           </button>
@@ -481,19 +516,49 @@ export function MonitoringClient({ initialTargets }: MonitoringClientProps) {
 
                   {/* Right: Actions */}
                   <div className="flex flex-wrap items-center gap-2">
+                    {activeScan && (
+                      <Link
+                        href={`/scans/${activeScan.id}`}
+                        className="px-2.5 py-1.5 rounded bg-cyan-950/50 border border-cyan-500/40 text-cyan-400 hover:bg-cyan-900/50 hover:text-cyan-200 text-xs font-bold transition flex items-center gap-1.5"
+                        title="View live scan running in background"
+                      >
+                        <Loader2 className="w-3 h-3 animate-spin text-cyan-400" />
+                        <span className="capitalize">{activeScan.status} (Live)</span>
+                      </Link>
+                    )}
+
                     <button
                       onClick={() => handleTriggerScan(target)}
                       disabled={isQueued}
-                      className="px-3 py-1.5 rounded bg-accent/10 border border-accent/30 text-accent text-xs font-bold hover:bg-accent/20 transition disabled:opacity-50 flex items-center gap-1.5"
-                      title="Run manual check now"
+                      className="px-3 py-1.5 rounded bg-accent/10 border border-accent/30 text-accent text-xs font-bold hover:bg-accent/20 transition disabled:opacity-60 flex items-center gap-1.5"
+                      title={activeScan ? `Scan is currently ${activeScan.status}` : "Run manual check now"}
                     >
-                      <Play className={`w-3 h-3 ${isQueued ? "animate-spin" : ""}`} />
-                      {isQueued ? "Checking..." : "Check Now"}
+                      {triggeringTargetId === target.id ? (
+                        <>
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                          <span>Triggering...</span>
+                        </>
+                      ) : activeScan?.status === "running" ? (
+                        <>
+                          <Loader2 className="w-3 h-3 animate-spin text-cyan-400" />
+                          <span>Scanning...</span>
+                        </>
+                      ) : activeScan?.status === "queued" ? (
+                        <>
+                          <Clock className="w-3 h-3 text-amber-400" />
+                          <span>Queued...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Play className="w-3 h-3" />
+                          <span>Check Now</span>
+                        </>
+                      )}
                     </button>
 
-                    {target.latestScan && (
+                    {(target.latestCompletedScan || target.latestScan) && (
                       <Link
-                        href={`/scans/${target.latestScan.id}`}
+                        href={`/scans/${(target.latestCompletedScan || target.latestScan)!.id}`}
                         className="px-2.5 py-1.5 rounded bg-surface border border-surface-border text-xs text-slate-300 hover:text-slate-100 hover:border-slate-600 transition flex items-center gap-1"
                         title="View latest scan"
                       >

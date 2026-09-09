@@ -24,8 +24,8 @@ export async function crawlLiveHostJs(
   options: CrawlOptions = {}
 ): Promise<CrawledAsset[]> {
   const maxUrls = options.maxJsUrls ?? 500;
-  const delayMs = options.requestDelayMs ?? 100;
-  const timeoutMs = Math.min(options.timeoutMs ?? 5000, 5000);
+  const delayMs = options.requestDelayMs ?? 50;
+  const timeoutMs = Math.min(options.timeoutMs ?? 3500, 3500);
   const hostForUrl = host.hostname.includes(":") && !host.hostname.startsWith("[")
     ? `[${host.hostname}]`
     : host.hostname;
@@ -60,12 +60,12 @@ export async function crawlLiveHostJs(
   let match: RegExpExecArray | null;
   while ((match = scriptSrcRegex.exec(rootHtml)) !== null) {
     const rawSrc = match[1];
-    if (rawSrc) {
+    if (rawSrc && !rawSrc.startsWith("data:")) {
       try {
         const resolved = new URL(rawSrc, baseUrl).href;
         discoveredJsUrls.add(resolved);
       } catch {
-        // ignore invalid URL
+        // invalid URL, ignore
       }
     }
   }
@@ -102,14 +102,13 @@ export async function crawlLiveHostJs(
     }
   }
 
-  // 3. Crawl discovered JS URLs up to maxUrls
+  // 3. Crawl discovered JS URLs up to maxUrls with concurrency & circuit breaker
   const queue = Array.from(discoveredJsUrls);
+  let consecutiveFailures = 0;
+  const MAX_CONSECUTIVE_FAILURES = 4;
+  const CONCURRENCY = 4;
 
-  while (queue.length > 0 && crawledAssets.length < maxUrls) {
-    const jsUrl = queue.shift()!;
-    if (visitedUrls.has(jsUrl)) continue;
-    visitedUrls.add(jsUrl);
-
+  async function fetchSingleAsset(jsUrl: string): Promise<CrawledAsset | null> {
     if (delayMs > 0) {
       await sleep(delayMs);
     }
@@ -122,8 +121,12 @@ export async function crawlLiveHostJs(
         },
       });
 
-      if (!res.ok) continue;
+      if (!res.ok) {
+        consecutiveFailures++;
+        return null;
+      }
 
+      consecutiveFailures = 0;
       const jsCode = await res.text();
       const contentHash = crypto.createHash("sha256").update(jsCode).digest("hex");
 
@@ -160,7 +163,7 @@ export async function crawlLiveHostJs(
           const candidateMapUrl = `${jsUrl}.map`;
           const mapRes = await fetch(candidateMapUrl, {
             method: "HEAD",
-            signal: AbortSignal.timeout(1500),
+            signal: AbortSignal.timeout(1200),
           });
           const contentType = mapRes.headers.get("content-type") || "";
           if (
@@ -180,7 +183,7 @@ export async function crawlLiveHostJs(
       if (hasSourceMap && sourceMapUrl && sourceMapUrl !== "inline" && !sourceMapContent) {
         try {
           const mapRes = await fetch(sourceMapUrl, {
-            signal: AbortSignal.timeout(5000),
+            signal: AbortSignal.timeout(3000),
           });
           if (mapRes.ok) {
             sourceMapContent = await mapRes.text();
@@ -189,15 +192,6 @@ export async function crawlLiveHostJs(
           // Source map fetch failed, not fatal
         }
       }
-
-      crawledAssets.push({
-        url: jsUrl,
-        content: jsCode,
-        contentHash,
-        hasSourceMap,
-        sourceMapUrl,
-        sourceMapContent,
-      });
 
       // Look for dynamic chunk imports inside this JS file to add to queue
       const dynamicChunkRegex = /(?:import\s*\(\s*["']([^"']+\.js)["']\s*\)|["']([a-zA-Z0-9_\-\/]+\.chunk\.js)["'])/g;
@@ -215,8 +209,43 @@ export async function crawlLiveHostJs(
           }
         }
       }
-    } catch (err) {
-      console.warn(`[Crawler] Failed to fetch script ${jsUrl}:`, err);
+
+      return {
+        url: jsUrl,
+        content: jsCode,
+        contentHash,
+        hasSourceMap,
+        sourceMapUrl,
+        sourceMapContent,
+      };
+    } catch {
+      consecutiveFailures++;
+      return null;
+    }
+  }
+
+  while (queue.length > 0 && crawledAssets.length < maxUrls) {
+    if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+      console.warn(`[Crawler] Aborting remaining JS crawl for ${baseUrl} after ${MAX_CONSECUTIVE_FAILURES} consecutive timeouts/failures.`);
+      break;
+    }
+
+    const batch: string[] = [];
+    while (queue.length > 0 && batch.length < CONCURRENCY && crawledAssets.length + batch.length < maxUrls) {
+      const u = queue.shift()!;
+      if (!visitedUrls.has(u)) {
+        visitedUrls.add(u);
+        batch.push(u);
+      }
+    }
+
+    if (batch.length === 0) break;
+
+    const results = await Promise.all(batch.map((u) => fetchSingleAsset(u)));
+    for (const res of results) {
+      if (res && crawledAssets.length < maxUrls) {
+        crawledAssets.push(res);
+      }
     }
   }
 

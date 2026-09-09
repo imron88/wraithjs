@@ -2,20 +2,23 @@ import dotenv from "dotenv";
 import { prisma } from "@wraithjs/db";
 import { loadConfig } from "@wraithjs/shared";
 import { loadDetectionRules } from "@wraithjs/rules";
-import { processNextJob, recoverStaleJobs } from "./queue/jobRunner.js";
+import { processNextJob, claimNextJob, executeClaimedJob, recoverStaleJobs } from "./queue/jobRunner.js";
 import { checkAndQueueMonitoredScans, calculateNextRun } from "./scheduler/monitorScheduler.js";
 
 dotenv.config();
 
 const config = loadConfig();
 const rules = loadDetectionRules();
+const MAX_CONCURRENT_JOBS = parseInt(process.env.MAX_CONCURRENT_JOBS || "2", 10);
 
 console.log("=========================================");
 console.log(`[Worker] Starting WraithJS Worker Engine v${config.app.version}`);
 console.log(`[Worker] Loaded ${rules.length} detection rules.`);
+console.log(`[Worker] Concurrency limit: ${MAX_CONCURRENT_JOBS} simultaneous job(s).`);
 console.log("=========================================");
 
 let isRunning = true;
+let activeJobsCount = 0;
 
 async function updateHeartbeat() {
   try {
@@ -48,18 +51,26 @@ async function pollJobs() {
       // Check and queue any scheduled monitored target scans due
       await checkAndQueueMonitoredScans();
 
-      // Attempt to claim and process next pending job
-      const processed = await processNextJob();
-      if (processed) {
-        // If we processed a job, immediately check for another without delay
-        continue;
+      // Claim and process pending jobs up to concurrency limit
+      while (activeJobsCount < MAX_CONCURRENT_JOBS && isRunning) {
+        const job = await claimNextJob();
+        if (!job) break;
+
+        activeJobsCount++;
+        executeClaimedJob(job)
+          .catch((err) => {
+            console.error(`[Worker] Unhandled error executing job ${job.id}:`, err);
+          })
+          .finally(() => {
+            activeJobsCount--;
+          });
       }
     } catch (err) {
       console.error("[Worker] Error in job poll loop:", err);
     }
 
-    // Sleep 2 seconds before next poll
-    await new Promise((resolve) => setTimeout(resolve, 2000));
+    // Sleep 1.5 seconds before next poll check
+    await new Promise((resolve) => setTimeout(resolve, 1500));
   }
 }
 

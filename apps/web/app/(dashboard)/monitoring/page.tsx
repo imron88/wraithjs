@@ -10,7 +10,7 @@ export default async function MonitoringPage() {
     include: {
       scans: {
         orderBy: { createdAt: "desc" },
-        take: 2,
+        take: 5,
         select: {
           id: true,
           status: true,
@@ -26,6 +26,11 @@ export default async function MonitoringPage() {
   });
 
   const formattedTargets: MonitoredTargetItem[] = targets.map((t) => {
+    const activeScanRaw = t.scans.find((s) => s.status === "running" || s.status === "queued") || null;
+    const completedScans = t.scans.filter((s) => s.status === "completed");
+    const latestCompletedRaw = completedScans[0] || null;
+    const prevCompletedRaw = completedScans[1] || null;
+
     const latestScan = t.scans[0]
       ? {
           id: t.scans[0].id,
@@ -39,12 +44,35 @@ export default async function MonitoringPage() {
         }
       : null;
 
-    const previousScan = t.scans[1]
+    const latestCompletedScan = latestCompletedRaw
       ? {
-          id: t.scans[1].id,
-          status: t.scans[1].status,
-          findingsCount: t.scans[1].findingsCount,
-          finishedAt: t.scans[1].finishedAt?.toISOString() || null,
+          id: latestCompletedRaw.id,
+          status: latestCompletedRaw.status,
+          mode: latestCompletedRaw.mode,
+          findingsCount: latestCompletedRaw.findingsCount,
+          wafFingerprint: latestCompletedRaw.wafFingerprint,
+          createdAt: latestCompletedRaw.createdAt.toISOString(),
+          startedAt: latestCompletedRaw.startedAt?.toISOString() || null,
+          finishedAt: latestCompletedRaw.finishedAt?.toISOString() || null,
+        }
+      : null;
+
+    const activeScan = activeScanRaw
+      ? {
+          id: activeScanRaw.id,
+          status: activeScanRaw.status,
+          mode: activeScanRaw.mode,
+          findingsCount: activeScanRaw.findingsCount,
+          createdAt: activeScanRaw.createdAt.toISOString(),
+        }
+      : null;
+
+    const previousScan = prevCompletedRaw
+      ? {
+          id: prevCompletedRaw.id,
+          status: prevCompletedRaw.status,
+          findingsCount: prevCompletedRaw.findingsCount,
+          finishedAt: prevCompletedRaw.finishedAt?.toISOString() || null,
         }
       : null;
 
@@ -64,6 +92,8 @@ export default async function MonitoringPage() {
       createdAt: t.createdAt.toISOString(),
       updatedAt: t.updatedAt.toISOString(),
       latestScan,
+      latestCompletedScan,
+      activeScan,
       previousScan,
     };
   });

@@ -20,33 +20,81 @@ export async function recoverStaleJobs(): Promise<void> {
         });
       }
     }
+
+    // Also recover any scans left in 'running' status from a previous process crash
+    const strandedScans = await prisma.scan.findMany({
+      where: { status: "running" },
+      include: { jobs: true },
+    });
+    for (const scan of strandedScans) {
+      const activeJob = scan.jobs.find((j) => j.status === "processing" || j.status === "pending");
+      if (!activeJob) {
+        console.log(`[JobRunner] Re-queueing stranded running scan ${scan.id}.`);
+        await prisma.scan.update({
+          where: { id: scan.id },
+          data: { status: "queued" },
+        });
+        await prisma.job.create({
+          data: {
+            type: "scan",
+            scanId: scan.id,
+            payload: JSON.stringify({ scanId: scan.id }),
+            status: "pending",
+          },
+        });
+      } else if (activeJob.status !== "pending") {
+        await prisma.job.update({
+          where: { id: activeJob.id },
+          data: { status: "pending", lockedAt: null },
+        });
+        await prisma.scan.update({
+          where: { id: scan.id },
+          data: { status: "queued" },
+        });
+      }
+    }
   } catch (err) {
     console.error("[JobRunner] Failed to recover stale jobs:", err);
   }
 }
 
-export async function processNextJob(): Promise<boolean> {
-  // Find next pending job
-  const job = await prisma.job.findFirst({
+export interface ClaimedJob {
+  id: string;
+  type: string;
+  scanId: string | null;
+  payload: string | null;
+  status: string;
+  createdAt: Date;
+}
+
+export async function claimNextJob(): Promise<ClaimedJob | null> {
+  const pendingJob = await prisma.job.findFirst({
     where: { status: "pending" },
     orderBy: { createdAt: "asc" },
   });
 
-  if (!job) {
-    return false;
+  if (!pendingJob) {
+    return null;
   }
 
-  console.log(`[JobRunner] Claiming pending job ${job.id} (type: ${job.type})`);
-
-  // Lock the job
-  await prisma.job.update({
-    where: { id: job.id },
+  // Atomically claim the job
+  const res = await prisma.job.updateMany({
+    where: { id: pendingJob.id, status: "pending" },
     data: {
       status: "processing",
       lockedAt: new Date(),
     },
   });
 
+  if (res.count === 0) {
+    return null;
+  }
+
+  console.log(`[JobRunner] Successfully claimed pending job ${pendingJob.id} (type: ${pendingJob.type}, scan: ${pendingJob.scanId})`);
+  return pendingJob as unknown as ClaimedJob;
+}
+
+export async function executeClaimedJob(job: ClaimedJob): Promise<boolean> {
   if (job.scanId) {
     try {
       // Check if scan was cancelled prior to execution
@@ -146,4 +194,10 @@ export async function processNextJob(): Promise<boolean> {
   }
 
   return true;
+}
+
+export async function processNextJob(): Promise<boolean> {
+  const job = await claimNextJob();
+  if (!job) return false;
+  return executeClaimedJob(job);
 }
