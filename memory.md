@@ -461,5 +461,64 @@ WraithJS pivoted from a CLI-only tool to a **full web app on Next.js**, matching
 - **Status**: **Phase 13 Definition of Done Fully Met.**
 - **Next**: Phase 14 (Extended DNS & Subdomain-Takeover Intelligence).
 
+## Phase 14 Completion — 2026-09-10
 
+- **Built**:
+  - `packages/shared/src/dns.ts`: Defined `DnsRecordInventory` type and helpers (`createEmptyDnsInventory`, `formatDnsInventorySummary`).
+  - `packages/shared/src/remediation.ts`: Added actionable remediation guides for `SubdomainTakeover` (Critical) and `DnsMisconfiguration` (High).
+  - `packages/shared/src/index.ts`: Exported DNS types and utilities.
+  - `packages/rules/rules/takeovers.yaml`: Curated, user-editable rule pack with signatures for 15+ cloud providers (AWS S3, GitHub Pages, Heroku, Azure Web App, Azure Blob, Shopify, Fastly, Ghost, Surge.sh, Bitbucket, Zendesk, Fly.io, Readme.io, Tumblr, WordPress.com).
+  - `packages/rules/src/index.ts`: Added `TakeoverFingerprint` interface, `loadTakeoverFingerprints()`, and `matchTakeover(cname, responseBody, statusCode)`.
+  - `packages/db/prisma/schema.prisma`: Added `cname String?` and `dnsRecords String?` (JSON serialized inventory) to `model Host`. Synced to SQLite via `prisma db push` and generated Prisma Client.
+  - `apps/worker/src/dns/dnsInventory.ts`: Full DNS record resolution (`A`, `AAAA`, `CNAME`, `MX`, `TXT`, `NS`) with isolated per-record error handling and RFC 6761 test domain handling.
+  - `apps/worker/src/dns/axfrScanner.ts`: Zero-dependency Node.js DNS TCP client (`node:net`) querying authoritative nameservers on port 53. Flagged open zone transfers (RCODE 0 + records) conforming to Hard Gate Rule #25 (passive query).
+  - `apps/worker/src/dns/takeoverDetector.ts`: Evaluated candidate CNAMEs against unclaimed cloud signatures; flagged vulnerable pointers as Critical `SubdomainTakeover` findings conforming to Hard Gate Rule #24 (detection only, zero claim attempts).
+  - `apps/worker/src/pipeline.ts`: Ingested `targetKind: "subdomain-list"` from metadata into candidate pipeline; executed DNS record inventory, takeover checks, and AXFR scanning on each host.
+  - `apps/web/app/api/internal/scans/route.ts`: Handled `targetKind: "subdomain-list"` payload and metadata persistence.
+  - `apps/web/app/(dashboard)/scans/new/page.tsx`: Added "Subdomains" intake tab with subdomain textarea paste, `.txt` file upload, and root domain input.
+  - `apps/web/components/findings/FindingDetailModal.tsx`: Added dedicated visual inspection cards for `SubdomainTakeover` and `DnsMisconfiguration`.
+  - `test-phase14-dod.mjs`: Complete automated 6-step Definition of Done verification suite.
+- **Verification Results**:
+  - `test-phase14-dod.mjs` passed all 6/6 verification steps with exit code 0:
+    1. DNS Record Inventory resolution and helpers verified.
+    2. Subdomain takeover rules and fingerprint matching engine loaded 15 services and correctly identified unclaimed signatures.
+    3. Mock takeover endpoint flagged vulnerable CNAME with Rule #24 detection-only compliance.
+    4. Mock authoritative DNS TCP server flagged AXFR zone transfer with Rule #25 passive RFC 1035 compliance.
+    5. End-to-end scan pipeline ingested external subdomain list, persisted DNS inventory on hosts, and generated `SubdomainTakeover` and `DnsMisconfiguration` findings.
+    6. Web UI `/scans/new` and POST `/api/internal/scans` verified for external subdomain lists.
+  - All 34/34 `@wraithjs/shared` unit tests passed.
+  - Phase 1 DoD (`test-phase1-dod.mjs`) and Phase 13 DoD (`test-phase13-dod.mjs`) passed 100%.
+  - Clean production builds across `@wraithjs/shared`, `@wraithjs/rules`, `@wraithjs/worker`, and `@wraithjs/web`.
+- **Status**: **Phase 14 Definition of Done Fully Met.**
+- **Next**: Phase 15 (Cloud Storage Bucket Discovery).
 
+## Phase 15 Completion — 2026-09-10
+
+- **Built**:
+  - `packages/shared/src/remediation.ts`: Added actionable remediation guide for `cloud-storage-exposure` (High).
+  - `packages/shared/src/bucket.ts`:
+    - `extractOrgBaseName(domainOrOrg)` extracting root organizational name.
+    - `generateBucketPermutations(domainOrOrg, maxPermutations)` generating bounded permutations (`<base>`, `<base>-assets`, `<base>-dev`, `<base>-backup`, `<base>-prod`, etc.).
+    - `extractSampleObjectNames(xml, maxSamples)` extracting object keys from S3/GCS (`<Contents><Key>`) and Azure (`<Blob><Name>`) listing XML without downloading payloads.
+  - `packages/shared/src/bucket.test.ts`: Automated unit tests covering permutations, sample object extraction for S3/GCS and Azure, and bounded limit enforcement (38/38 unit tests passing).
+  - `apps/worker/src/bucket/bucketProber.ts`:
+    - Strict compliance with Hard Gate Rule #23: only allows `GET` or `HEAD` methods; any write/delete/mutation method throws an immediate error.
+    - Cloud storage probe endpoints for AWS S3 (`s3.amazonaws.com`), Google Cloud Storage (`storage.googleapis.com`), and Azure Blob Storage (`blob.core.windows.net`).
+    - Detects unauthenticated public bucket listings via `<ListBucketResult>` and `<EnumerationResults>`.
+    - Returns sample object keys for evidence without downloading bulk files.
+    - Gracefully treats 403 Forbidden and 404 Not Found as non-findings (zero false alarms).
+  - `apps/worker/src/pipeline.ts`: Integrated step 6.5 (`discoverTargetBuckets`) into the scan pipeline; records High-severity `cloud-storage-exposure` findings with provider, bucket URL, and sample objects in database metadata.
+  - `apps/web/components/findings/FindingDetailModal.tsx`: Added dedicated `Public Cloud Storage Bucket Exposure` card with provider badge (AWS S3, Google Cloud, Azure Blob), direct link, and sample object listings.
+  - `test-phase15-dod.mjs`: Complete automated 6-step Definition of Done verification suite.
+- **Verification Results**:
+  - `test-phase15-dod.mjs` passed all 6/6 verification steps with exit code 0:
+    1. Bucket permutation generator & sample parser verified (25 bounded permutations generated, remediation registered).
+    2. Hard Gate Rule #23 verified: 100% of probed requests were read-only `GET`/`HEAD`; no mutations or bulk downloads.
+    3. Mock fixture publicly listable S3 bucket detected with sample objects (`database-backup.sql.gz`, `employees.csv`, `secrets-credentials.env`).
+    4. Private (403) and non-existent (404) buckets verified to produce zero false positive findings.
+    5. Full scan pipeline E2E run completed with 3 cloud storage findings discovered and persisted.
+    6. Web UI & Findings API verified returning cloud storage findings with provider badges and sample object metadata.
+  - All 38/38 `@wraithjs/shared` unit tests passing 100%.
+  - Production build across all monorepo workspaces compiles cleanly with 0 TypeScript/ESLint errors.
+- **Status**: **Phase 15 Definition of Done Fully Met.**
+- **Next**: Phase 16 (Scoped Exposure-Template Scanning).

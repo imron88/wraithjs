@@ -21,7 +21,7 @@ import {
   CheckCircle2,
 } from "lucide-react";
 
-type TargetIntakeTab = "single" | "bulk" | "file" | "urls";
+type TargetIntakeTab = "single" | "bulk" | "file" | "urls" | "subdomains";
 
 export default function NewScanPage() {
   const router = useRouter();
@@ -33,6 +33,8 @@ export default function NewScanPage() {
   const [target, setTarget] = useState("");
   const [bulkTargets, setBulkTargets] = useState("");
   const [urlList, setUrlList] = useState("");
+  const [subdomainList, setSubdomainList] = useState("");
+  const [rootDomainInput, setRootDomainInput] = useState("");
   const [uploadedFile, setUploadedFile] = useState<{ name: string; content: string } | null>(null);
 
   // Scan config
@@ -118,6 +120,20 @@ export default function NewScanPage() {
           targetKind: "url-list",
           urls: lines,
         };
+      } else if (tab === "subdomains") {
+        const lines = subdomainList
+          .split(/[\r\n,]+/)
+          .map((l) => l.trim())
+          .filter(Boolean);
+        if (lines.length === 0) {
+          throw new Error("Please enter at least one external subdomain or upload a list");
+        }
+        bodyPayload = {
+          ...bodyPayload,
+          targetKind: "subdomain-list",
+          subdomains: lines,
+          rootDomain: rootDomainInput.trim() || undefined,
+        };
       }
 
       const res = await fetch("/api/internal/scans", {
@@ -191,7 +207,7 @@ export default function NewScanPage() {
             <span className="text-[11px] text-slate-500 lowercase font-normal">Select intake format</span>
           </label>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
             <button
               type="button"
               onClick={() => setTab("single")}
@@ -203,7 +219,21 @@ export default function NewScanPage() {
             >
               <Globe className="w-4 h-4" />
               <span className="text-xs font-semibold font-mono">Single Domain</span>
-              <span className="text-[10px] text-slate-500">Domain, URL, or host:port</span>
+              <span className="text-[10px] text-slate-500">Domain or host:port</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTab("subdomains")}
+              className={`p-3 rounded-xl border text-left flex flex-col gap-1.5 transition-all ${
+                tab === "subdomains"
+                  ? "bg-cyan-950/30 border-cyan-500 text-cyan-400 shadow-[0_0_12px_rgba(6,182,212,0.15)]"
+                  : "bg-surface border-surface-border text-slate-400 hover:border-surface-border/80"
+              }`}
+            >
+              <Server className="w-4 h-4" />
+              <span className="text-xs font-semibold font-mono">Subdomains</span>
+              <span className="text-[10px] text-slate-500">Import subfinder / amass</span>
             </button>
 
             <button
@@ -217,7 +247,7 @@ export default function NewScanPage() {
             >
               <Layers className="w-4 h-4" />
               <span className="text-xs font-semibold font-mono">Bulk Targets</span>
-              <span className="text-[10px] text-slate-500">Batch up to 50 targets</span>
+              <span className="text-[10px] text-slate-500">Batch up to 50</span>
             </button>
 
             <button
@@ -245,7 +275,7 @@ export default function NewScanPage() {
             >
               <ListFilter className="w-4 h-4" />
               <span className="text-xs font-semibold font-mono">URL List</span>
-              <span className="text-[10px] text-slate-500">Direct JS script links</span>
+              <span className="text-[10px] text-slate-500">Direct script links</span>
             </button>
           </div>
 
@@ -289,6 +319,61 @@ export default function NewScanPage() {
                   >
                     Clean Fixture
                   </button>
+                </div>
+              </div>
+            )}
+
+            {tab === "subdomains" && (
+              <div className="space-y-3">
+                <div>
+                  <label className="text-[11px] text-slate-400 font-mono mb-1 block">
+                    Primary Target Domain (Optional Root Domain Label)
+                  </label>
+                  <input
+                    type="text"
+                    value={rootDomainInput}
+                    onChange={(e) => setRootDomainInput(e.target.value)}
+                    placeholder="e.g. example.com (leave blank to infer from list)"
+                    className="w-full px-3 py-2 text-xs rounded-xl bg-surface border border-surface-border text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-cyan-500 font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[11px] text-slate-400 font-mono mb-1 block">
+                    Paste Subdomain List (one per line, from subfinder / amass / gobuster)
+                  </label>
+                  <textarea
+                    rows={6}
+                    value={subdomainList}
+                    onChange={(e) => setSubdomainList(e.target.value)}
+                    placeholder="Enter discovered subdomains (e.g.):&#10;api.example.com&#10;admin.example.com&#10;staging-cdn.example.com&#10;dev-bucket.example.com"
+                    className="w-full p-3 text-xs rounded-xl bg-surface border border-surface-border text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 font-mono transition-all"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] text-slate-500 font-mono">
+                    Imported: {subdomainList.split(/[\r\n,]+/).filter((l) => l.trim()).length} Subdomain(s)
+                  </span>
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface border border-surface-border hover:border-surface-border/80 text-xs font-mono text-slate-300 cursor-pointer">
+                    <Upload className="w-3.5 h-3.5 text-cyan-400" />
+                    <span>Upload .txt list</span>
+                    <input
+                      type="file"
+                      accept=".txt,.list"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) {
+                          const reader = new FileReader();
+                          reader.onload = (ev) => {
+                            setSubdomainList((ev.target?.result as string) || "");
+                          };
+                          reader.readAsText(f);
+                        }
+                      }}
+                    />
+                  </label>
                 </div>
               </div>
             )}

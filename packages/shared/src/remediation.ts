@@ -87,6 +87,54 @@ export const CATEGORY_REMEDIATIONS: Record<string, RemediationGuide> = {
       "Decommission obsolete hostnames and enforce uniform authentication across all clustered assets.",
     ],
   },
+  "SubdomainTakeover": {
+    category: "SubdomainTakeover",
+    title: "Dangling CNAME Record & Subdomain Takeover Risk",
+    impact:
+      "A DNS CNAME record points to an unclaimed third-party cloud service (e.g. AWS S3, GitHub Pages, Heroku, Azure). An attacker can register the unclaimed resource on the provider and serve arbitrary malicious content, hijack authentication cookies, or perform credential harvesting on your domain.",
+    steps: [
+      "Immediately delete the dangling CNAME record from your authoritative DNS zone to terminate external routing.",
+      "If the subdomain is actively needed, immediately register/claim the target resource name on the respective cloud provider.",
+      "Audit your organization's DNS management lifecycle to ensure DNS records are decommissioned concurrently when third-party cloud services are terminated.",
+      "Implement continuous attack-surface monitoring to detect orphaned DNS pointers before threat actors discover them.",
+    ],
+  },
+  "DnsMisconfiguration": {
+    category: "DnsMisconfiguration",
+    title: "DNS Authoritative Zone Transfer (AXFR) Misconfiguration",
+    impact:
+      "The authoritative nameserver permits unrestricted AXFR zone transfers to arbitrary internet clients. Attackers can effortlessly download the complete DNS zone map, exposing internal hostnames, staging systems, mail servers, and hidden infrastructure.",
+    steps: [
+      "Reconfigure the authoritative DNS server (e.g. BIND, PowerDNS, NSD) to disable unauthenticated zone transfers globally.",
+      "In BIND named.conf, configure 'allow-transfer { none; };' in options, or restrict transfers explicitly to authorized secondary nameserver IPs with TSIG transaction signatures: 'allow-transfer { <secondary_ip>; };'.",
+      "Verify that cloud DNS providers (AWS Route53, Cloudflare, Google Cloud DNS) have secondary zone transfer permissions appropriately restricted.",
+      "Audit the nameserver's exposed DNS record inventory to ensure internal-only hostnames are not publicly resolvable.",
+    ],
+  },
+  "cloud-storage-exposure": {
+    category: "cloud-storage-exposure",
+    title: "Publicly Readable / Listable Cloud Storage Bucket",
+    impact:
+      "A cloud storage bucket (AWS S3, Google Cloud Storage, or Azure Blob Storage) permits anonymous unauthenticated object listing or read access. Threat actors can download sensitive backups, customer database dumps, logs, internal documents, and source artifacts.",
+    steps: [
+      "Immediately enforce 'Block Public Access' (e.g., AWS S3 Block Public Access, GCS Public Access Prevention, Azure Storage Account Disallow Blob Public Access).",
+      "Remove wildcard permissions (e.g., Principal: '*', s3:GetObject, s3:ListBucket) from bucket policies and Access Control Lists (ACLs).",
+      "Audit cloud access logs (AWS S3 Server Access Logs, CloudTrail Data Events, GCS Access Logs) to identify past unauthorized access or bulk downloads.",
+      "Rotate any API keys, credentials, or sensitive secrets that were stored within the exposed bucket.",
+    ],
+  },
+  "exposure-misconfiguration": {
+    category: "exposure-misconfiguration",
+    title: "Publicly Exposed Sensitive File / Management Endpoint",
+    impact:
+      "A sensitive server configuration file (.git, .env, database backup) or privileged administrative/debug interface (actuator, pprof, open directory) is publicly accessible without authentication. Threat actors can inspect source repositories, harvest credentials, view internal routing architectures, or reconstruct application state.",
+    steps: [
+      "Block public HTTP access to sensitive paths (.git, .env, backups, debug endpoints) via web server configuration (e.g. Nginx 'deny all' or Apache 'Require all denied').",
+      "Ensure development tools, debug endpoints (pprof, actuators), and backup dumps are never deployed into production web roots.",
+      "Disable directory browsing/indexing globally in web server settings (e.g. 'autoindex off' or 'Options -Indexes').",
+      "Rotate any environment secrets or database passwords disclosed through exposed files.",
+    ],
+  },
 };
 
 export const DEFAULT_REMEDIATION: RemediationGuide = {

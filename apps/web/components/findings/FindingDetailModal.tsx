@@ -10,6 +10,7 @@ import {
   Clock,
   Check,
   Copy,
+  Database,
 } from "lucide-react";
 import { SeverityBadge } from "@/components/ui/SeverityBadge";
 import { RedactedValue } from "@/components/ui/RedactedValue";
@@ -23,6 +24,7 @@ export interface FindingDetailData {
   redactedValue: string;
   fileLine?: string | null;
   rawSnippet?: string | null;
+  metadata?: string | null;
   status: string;
   ignoreReason?: string | null;
   ignoredAt?: string | Date | null;
@@ -52,9 +54,9 @@ export function FindingDetailModal({
   finding,
   isOpen,
   onClose,
+  onRevealRequest,
   onIgnoreClick,
   onRestoreClick,
-  onRevealRequest,
 }: FindingDetailModalProps) {
   const [restoring, setRestoring] = useState(false);
   const [copiedSnippet, setCopiedSnippet] = useState(false);
@@ -80,6 +82,37 @@ export function FindingDetailModal({
     try {
       clusterMeta = JSON.parse(finding.rawSnippet);
     } catch {}
+  }
+
+  let takeoverMeta: any = null;
+  if (finding?.category === "SubdomainTakeover" && finding?.rawSnippet) {
+    try {
+      takeoverMeta = JSON.parse(finding.rawSnippet);
+    } catch {}
+  }
+
+  let axfrMeta: any = null;
+  if (finding?.category === "DnsMisconfiguration" && finding?.rawSnippet) {
+    try {
+      axfrMeta = JSON.parse(finding.rawSnippet);
+    } catch {}
+  }
+
+  let bucketMeta: any = null;
+  if (finding?.category === "cloud-storage-exposure" && finding?.rawSnippet) {
+    try {
+      bucketMeta = JSON.parse(finding.rawSnippet);
+    } catch {}
+  }
+
+  let exposureMeta: any = null;
+  if (finding?.category === "exposure-misconfiguration") {
+    const raw = finding.metadata || finding.rawSnippet;
+    if (raw) {
+      try {
+        exposureMeta = JSON.parse(raw);
+      } catch {}
+    }
   }
 
   // Sync AI state whenever finding changes
@@ -267,6 +300,166 @@ export function FindingDetailModal({
                   <span className="text-cyan-400 font-semibold">{clusterMeta.shodanTotal} host(s)</span>
                 </div>
               )}
+            </div>
+          )}
+
+          {/* Subdomain Takeover Risk Card (Phase 14) */}
+          {takeoverMeta && (
+            <div className="p-4 rounded-lg bg-red-950/20 border border-red-800/60 space-y-3 font-mono text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-red-400 font-semibold flex items-center gap-1.5">
+                  <AlertCircle className="w-3.5 h-3.5 text-red-400" />
+                  Dangling CNAME Takeover Detected (Critical)
+                </span>
+                <span className="px-2 py-0.5 rounded bg-red-950 text-red-300 border border-red-700/60 text-[10px]">
+                  {takeoverMeta.service}
+                </span>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between p-2 rounded bg-black/60 border border-red-900/40">
+                  <span className="text-slate-400 text-[11px]">Subdomain:</span>
+                  <code className="text-red-300 text-xs">{takeoverMeta.subdomain}</code>
+                </div>
+                <div className="flex items-center justify-between p-2 rounded bg-black/60 border border-red-900/40">
+                  <span className="text-slate-400 text-[11px]">Dangling CNAME Target:</span>
+                  <code className="text-amber-300 text-xs">{takeoverMeta.cname}</code>
+                </div>
+                {takeoverMeta.matchedSignature && (
+                  <div className="p-2 rounded bg-black/60 border border-red-900/40 space-y-1">
+                    <span className="text-slate-400 text-[11px] block">Matched Unclaimed Resource Signature:</span>
+                    <code className="text-red-200 text-[11px] block font-semibold">{takeoverMeta.matchedSignature}</code>
+                  </div>
+                )}
+              </div>
+
+              <p className="text-[11px] text-red-300/80">
+                Rule #24 Enforced: WraithJS performs detection only and never registers or claims unclaimed cloud resources.
+              </p>
+            </div>
+          )}
+
+          {/* AXFR Zone Transfer Misconfiguration Card (Phase 14) */}
+          {axfrMeta && (
+            <div className="p-4 rounded-lg bg-amber-950/20 border border-amber-800/60 space-y-3 font-mono text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-amber-400 font-semibold flex items-center gap-1.5">
+                  <AlertCircle className="w-3.5 h-3.5 text-amber-400" />
+                  DNS AXFR Zone Transfer Allowed (High)
+                </span>
+                <span className="px-2 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-700/60 text-[10px]">
+                  RFC 1035 / 5936
+                </span>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between p-2 rounded bg-black/60 border border-amber-900/40">
+                  <span className="text-slate-400 text-[11px]">Authoritative Nameserver:</span>
+                  <code className="text-amber-300 text-xs">{axfrMeta.nameserver}:{axfrMeta.port}</code>
+                </div>
+                <div className="flex items-center justify-between p-2 rounded bg-black/60 border border-amber-900/40">
+                  <span className="text-slate-400 text-[11px]">Zone Domain:</span>
+                  <code className="text-slate-200 text-xs">{axfrMeta.domain}</code>
+                </div>
+                <div className="flex items-center justify-between p-2 rounded bg-black/60 border border-amber-900/40">
+                  <span className="text-slate-400 text-[11px]">Records Disclosed:</span>
+                  <span className="text-amber-400 font-semibold">{axfrMeta.recordCount} resource record(s)</span>
+                </div>
+              </div>
+
+              <p className="text-[11px] text-amber-300/80">
+                Rule #25 Enforced: Zone transfer checked via standard passive query on TCP port 53.
+              </p>
+            </div>
+          )}
+
+          {/* Cloud Storage Exposure Card (Phase 15) */}
+          {bucketMeta && (
+            <div className="p-4 rounded-lg bg-red-950/20 border border-red-800/60 space-y-3 font-mono text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-red-400 font-semibold flex items-center gap-1.5">
+                  <Database className="w-3.5 h-3.5 text-red-400" />
+                  Public Cloud Storage Bucket Exposure (High)
+                </span>
+                <span className="px-2 py-0.5 rounded bg-red-950 text-red-300 border border-red-700/60 text-[10px] uppercase">
+                  {bucketMeta.provider}
+                </span>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between p-2 rounded bg-black/60 border border-red-900/40">
+                  <span className="text-slate-400 text-[11px]">Bucket Name:</span>
+                  <code className="text-amber-300 text-xs font-semibold">{bucketMeta.bucketName}</code>
+                </div>
+                <div className="flex items-center justify-between p-2 rounded bg-black/60 border border-red-900/40">
+                  <span className="text-slate-400 text-[11px]">Endpoint URL:</span>
+                  <code className="text-slate-200 text-xs break-all">{bucketMeta.url}</code>
+                </div>
+                <div className="flex items-center justify-between p-2 rounded bg-black/60 border border-red-900/40">
+                  <span className="text-slate-400 text-[11px]">Public Object Listing:</span>
+                  <span className="text-red-400 font-semibold">Enabled (Unauthenticated XML Listing)</span>
+                </div>
+                {bucketMeta.sampleObjects && bucketMeta.sampleObjects.length > 0 && (
+                  <div className="p-2 rounded bg-black/60 border border-red-900/40 space-y-1">
+                    <span className="text-slate-400 text-[11px] block">Discovered Sample Objects:</span>
+                    <div className="flex flex-wrap gap-1.5 mt-1">
+                      {bucketMeta.sampleObjects.map((obj: string) => (
+                        <span key={obj} className="px-2 py-0.5 rounded bg-slate-900 text-slate-200 border border-slate-800 text-[11px]">
+                          {obj}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <p className="text-[11px] text-red-300/80">
+                Rule #23 Enforced: Strictly read-only GET/HEAD queries. Zero mutation requests and zero bulk downloads.
+              </p>
+            </div>
+          )}
+
+          {/* Exposure Misconfiguration Card (Phase 16) */}
+          {exposureMeta && (
+            <div className="p-4 rounded-lg bg-amber-950/20 border border-amber-800/60 space-y-3 font-mono text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-amber-400 font-semibold flex items-center gap-1.5">
+                  <AlertCircle className="w-3.5 h-3.5 text-amber-400" />
+                  {exposureMeta.templateName || "Exposed Misconfiguration"}
+                </span>
+                {exposureMeta.techStack && (
+                  <span className="px-2 py-0.5 rounded bg-blue-950 text-blue-300 border border-blue-700/60 text-[10px]">
+                    Runs: {exposureMeta.techStack}
+                  </span>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between p-2 rounded bg-black/60 border border-amber-900/40">
+                  <span className="text-slate-400 text-[11px]">Exposed Path:</span>
+                  <code className="text-amber-300 text-xs font-semibold">{exposureMeta.path}</code>
+                </div>
+                <div className="flex items-center justify-between p-2 rounded bg-black/60 border border-amber-900/40">
+                  <span className="text-slate-400 text-[11px]">Endpoint URL:</span>
+                  <code className="text-slate-200 text-xs break-all">{exposureMeta.url}</code>
+                </div>
+                {exposureMeta.statusCode && (
+                  <div className="flex items-center justify-between p-2 rounded bg-black/60 border border-amber-900/40">
+                    <span className="text-slate-400 text-[11px]">HTTP Status:</span>
+                    <span className="text-emerald-400 font-semibold">{exposureMeta.statusCode} OK</span>
+                  </div>
+                )}
+              </div>
+
+              {exposureMeta.description && (
+                <p className="text-[11px] text-slate-300 leading-relaxed">
+                  {exposureMeta.description}
+                </p>
+              )}
+
+              <p className="text-[11px] text-amber-300/80">
+                Rule #21 Enforced: Scoped to known misconfigurations & sensitive exposures only. Zero exploit payloads.
+              </p>
             </div>
           )}
 

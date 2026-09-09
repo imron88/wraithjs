@@ -1,0 +1,173 @@
+- service: "GitHub Pages"
+  cnamePatterns:
+    - "github.io"
+  responseSignatures:
+    - "There isn't a GitHub Pages site here."
+    - "For root domains (like example.com) you must provide an A record"
+  statusCodes:
+    - 404
+  severity: "critical"
+  documentation: "https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site"
+
+- service: "AWS S3"
+  cnamePatterns:
+    - "s3.amazonaws.com"
+    - "s3-website"
+    - "s3.dualstack"
+  responseSignatures:
+    - "<Code>NoSuchBucket</Code>"
+    - "The specified bucket does not exist"
+  statusCodes:
+    - 404
+  severity: "critical"
+  documentation: "https://docs.aws.amazon.com/AmazonS3/latest/userguide/HostingWebsiteOnS3Setup.html"
+
+- service: "Heroku"
+  cnamePatterns:
+    - "herokudns.com"
+    - "herokuapp.com"
+  responseSignatures:
+    - "No such app"
+    - "There's nothing here, yet."
+    - "Heroku | No such app"
+  statusCodes:
+    - 404
+    - 502
+    - 503
+  severity: "critical"
+  documentation: "https://devcenter.heroku.com/articles/custom-domains"
+
+- service: "Azure Web App"
+  cnamePatterns:
+    - "azurewebsites.net"
+  responseSignatures:
+    - "404 Web Site not found"
+    - "Error 404 - Web app not found"
+  statusCodes:
+    - 404
+  severity: "critical"
+  documentation: "https://learn.microsoft.com/en-us/azure/app-service/app-service-web-tutorial-custom-domain"
+
+- service: "Azure Blob Storage"
+  cnamePatterns:
+    - "blob.core.windows.net"
+  responseSignatures:
+    - "The specified blob does not exist"
+    - "The specified container does not exist"
+    - "The requested URI does not represent any resource on the server."
+  statusCodes:
+    - 404
+  severity: "critical"
+  documentation: "https://learn.microsoft.com/en-us/azure/storage/blobs/storage-custom-domain-name"
+
+- service: "Shopify"
+  cnamePatterns:
+    - "myshopify.com"
+  responseSignatures:
+    - "Sorry, this shop is currently unavailable."
+    - "To finish setting up your new web address, go to your Shopify admin"
+  statusCodes:
+    - 404
+  severity: "critical"
+  documentation: "https://help.shopify.com/en/manual/domains"
+
+- service: "Fastly"
+  cnamePatterns:
+    - "fastly.net"
+    - "fastlylb.net"
+  responseSignatures:
+    - "Fastly error: unknown domain"
+    - "Fastly error: unknown domain: "
+  statusCodes:
+    - 500
+    - 404
+  severity: "critical"
+  documentation: "https://docs.fastly.com/en/guides/working-with-domains"
+
+- service: "Ghost"
+  cnamePatterns:
+    - "ghost.io"
+  responseSignatures:
+    - "The thing you were looking for is no longer here"
+    - "Domain is not configured"
+  statusCodes:
+    - 404
+  severity: "critical"
+  documentation: "https://ghost.org/docs/faq/custom-domain/"
+
+- service: "Surge.sh"
+  cnamePatterns:
+    - "surge.sh"
+  responseSignatures:
+    - "project not found"
+    - "404 - project not found"
+  statusCodes:
+    - 404
+  severity: "critical"
+  documentation: "https://surge.sh/help/adding-a-custom-domain"
+
+- service: "Bitbucket"
+  cnamePatterns:
+    - "bitbucket.io"
+  responseSignatures:
+    - "Repository not found"
+    - "The page you are looking for doesn't exist"
+  statusCodes:
+    - 404
+  severity: "critical"
+  documentation: "https://support.atlassian.com/bitbucket-cloud/docs/publishing-a-website-on-bitbucket-cloud/"
+
+- service: "Zendesk"
+  cnamePatterns:
+    - "zendesk.com"
+  responseSignatures:
+    - "Help Center Closed"
+    - "This help center no longer exists"
+  statusCodes:
+    - 404
+  severity: "critical"
+  documentation: "https://support.zendesk.com/hc/en-us/articles/4408883196698"
+
+- service: "Fly.io"
+  cnamePatterns:
+    - "fly.dev"
+  responseSignatures:
+    - "404 Not Found"
+    - "Could not find that app"
+  statusCodes:
+    - 404
+  severity: "critical"
+  documentation: "https://fly.io/docs/reference/custom-domains/"
+
+- service: "Readme.io"
+  cnamePatterns:
+    - "readme.io"
+  responseSignatures:
+    - "Project doesnt exist"
+    - "Project doesn't exist"
+  statusCodes:
+    - 404
+  severity: "critical"
+  documentation: "https://docs.readme.com/main/docs/custom-domains"
+
+- service: "WordPress.com"
+  cnamePatterns:
+    - "wordpress.com"
+  responseSignatures:
+    - "Do you want to register"
+    - "doesn't exist on WordPress.com"
+  statusCodes:
+    - 404
+  severity: "critical"
+  documentation: "https://wordpress.com/support/domains/"
+
+- service: "Tumblr"
+  cnamePatterns:
+    - "tumblr.com"
+  responseSignatures:
+    - "Whatever you were looking for doesn't exist"
+    - "There's nothing here."
+  statusCodes:
+    - 404
+  severity: "critical"
+  documentation: "https://help.tumblr.com/custom-domains"

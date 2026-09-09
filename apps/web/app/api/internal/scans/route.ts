@@ -97,6 +97,29 @@ export async function POST(request: Request) {
         }
         target = rawUrls[0] + (rawUrls.length > 1 ? ` (+${rawUrls.length - 1} more)` : "");
         metadataStr = JSON.stringify({ urls: rawUrls });
+      } else if (targetKind === "subdomain-list") {
+        const rawList: string[] = Array.isArray(body.subdomains)
+          ? body.subdomains
+          : typeof body.content === "string"
+          ? body.content.split(/[\r\n,]+/).map((s: string) => s.trim()).filter(Boolean)
+          : typeof body.target === "string"
+          ? body.target.split(/[\r\n,]+/).map((s: string) => s.trim()).filter(Boolean)
+          : [];
+
+        if (rawList.length === 0) {
+          return NextResponse.json({ error: "At least one subdomain is required" }, { status: 400 });
+        }
+
+        const rootDomain = (body.rootDomain || body.domain || rawList[0]).trim();
+        target = rootDomain;
+        metadataStr = JSON.stringify({
+          subdomains: rawList,
+          rootDomain,
+          mockCnames: body.mockCnames,
+          takeoverProbeUrl: body.takeoverProbeUrl,
+          axfrNameservers: body.axfrNameservers,
+          axfrPort: body.axfrPort,
+        });
       } else if (targetKind === "bulk" || Array.isArray(body.targets)) {
         targetKind = "bulk";
         const rawList: string[] = Array.isArray(body.targets)
@@ -114,6 +137,14 @@ export async function POST(request: Request) {
         target = (body.target || "").trim();
         if (!target) {
           return NextResponse.json({ error: "Target hostname or URL is required" }, { status: 400 });
+        }
+        if (body.mockCnames || body.takeoverProbeUrl || body.axfrNameservers || body.axfrPort) {
+          metadataStr = JSON.stringify({
+            mockCnames: body.mockCnames,
+            takeoverProbeUrl: body.takeoverProbeUrl,
+            axfrNameservers: body.axfrNameservers,
+            axfrPort: body.axfrPort,
+          });
         }
       }
     }

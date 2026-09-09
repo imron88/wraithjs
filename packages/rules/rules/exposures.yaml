@@ -1,0 +1,232 @@
+# Scoped Exposure Templates (WraithJS v2)
+# Strictly conforms to Hard Gate Rule #21:
+# Known misconfigurations and exposed sensitive resources ONLY.
+# General CVE vulnerability signatures, exploit payloads, and attack vectors are strictly prohibited.
+
+- id: exposed-git-repository
+  name: Exposed Git Repository
+  category: exposure-misconfiguration
+  severity: high
+  path: "/.git/HEAD"
+  method: "GET"
+  statusCodes: [200]
+  bodyPatterns:
+    - "ref: refs/heads/"
+  description: "Publicly accessible .git/HEAD file allows reconstruction of repository source code, commit history, and hidden secrets."
+  remediation: "Disable public HTTP access to the .git directory in web server configuration (e.g., Nginx 'location ~ /\\.git { deny all; }' or Apache '<DirectoryMatch \"/\\.git\"> Require all denied')."
+
+- id: exposed-git-config
+  name: Exposed Git Configuration
+  category: exposure-misconfiguration
+  severity: high
+  path: "/.git/config"
+  method: "GET"
+  statusCodes: [200]
+  bodyPatterns:
+    - "[core]"
+    - "[remote \"origin\"]"
+  description: "Publicly accessible .git/config discloses upstream remote repository URLs, internal branch names, and potential embedded access tokens."
+  remediation: "Block external HTTP requests to .git configuration files."
+
+- id: exposed-env-file
+  name: Exposed Environment File (.env)
+  category: exposure-misconfiguration
+  severity: critical
+  path: "/.env"
+  method: "GET"
+  statusCodes: [200]
+  bodyPatterns:
+    - "DB_PASSWORD="
+    - "DATABASE_URL="
+    - "SECRET_KEY="
+    - "AWS_SECRET_ACCESS_KEY="
+    - "APP_KEY="
+    - "JWT_SECRET="
+  description: "Exposed .env configuration file leaks database credentials, API secrets, encryption keys, and internal service URLs."
+  remediation: "Ensure environment files are stored outside the public web root and configure your web server to deny requests matching /\\.env."
+
+- id: exposed-env-local
+  name: Exposed Local Environment File (.env.local)
+  category: exposure-misconfiguration
+  severity: critical
+  path: "/.env.local"
+  method: "GET"
+  statusCodes: [200]
+  bodyPatterns:
+    - "DB_PASSWORD="
+    - "DATABASE_URL="
+    - "SECRET_KEY="
+    - "AWS_SECRET_ACCESS_KEY="
+    - "APP_KEY="
+    - "JWT_SECRET="
+  description: "Exposed .env.local file leaks developer secrets, local database credentials, and development configurations."
+  remediation: "Block web access to all .env* files."
+
+- id: exposed-backup-sql
+  name: Exposed Database Backup (backup.sql)
+  category: exposure-misconfiguration
+  severity: high
+  path: "/backup.sql"
+  method: "GET"
+  statusCodes: [200]
+  bodyPatterns:
+    - "-- MySQL dump"
+    - "CREATE TABLE"
+    - "-- PostgreSQL database dump"
+    - "INSERT INTO"
+  description: "Exposed database SQL backup allows unauthorized download of complete database schemas, tables, and sensitive records."
+  remediation: "Store database backups in private, access-controlled backup repositories, never in the public web root."
+
+- id: exposed-database-sql
+  name: Exposed Database Dump (database.sql)
+  category: exposure-misconfiguration
+  severity: high
+  path: "/database.sql"
+  method: "GET"
+  statusCodes: [200]
+  bodyPatterns:
+    - "-- MySQL dump"
+    - "CREATE TABLE"
+    - "-- PostgreSQL database dump"
+    - "INSERT INTO"
+  description: "Publicly accessible database dump file allows complete exfiltration of application data."
+  remediation: "Remove database dump files from web-accessible directories."
+
+- id: unauthenticated-actuator-env
+  name: Spring Boot Actuator Environment Endpoint
+  category: exposure-misconfiguration
+  severity: high
+  path: "/actuator/env"
+  method: "GET"
+  statusCodes: [200]
+  bodyPatterns:
+    - "propertySources"
+    - "activeProfiles"
+  description: "Unauthenticated Spring Boot Actuator /env endpoint leaks system environment properties, JVM configurations, and credential metadata."
+  remediation: "Restrict actuator endpoints to localhost or require authentication via Spring Security (management.endpoints.web.exposure.include=health,info)."
+
+- id: unauthenticated-actuator-health
+  name: Spring Boot Actuator Health Endpoint
+  category: exposure-misconfiguration
+  severity: low
+  path: "/actuator/health"
+  method: "GET"
+  statusCodes: [200]
+  bodyPatterns:
+    - "\"status\":\"UP\""
+    - "\"status\":\"DOWN\""
+    - "\"components\":"
+  description: "Spring Boot Actuator /health exposes application health status and internal service component architecture."
+  remediation: "Configure management.endpoint.health.show-details=never for unauthenticated users."
+
+- id: exposed-debug-pprof
+  name: Exposed Go Debug pprof Endpoint
+  category: exposure-misconfiguration
+  severity: medium
+  path: "/debug/pprof/"
+  method: "GET"
+  statusCodes: [200]
+  bodyPatterns:
+    - "Types of profiles available:"
+    - "goroutine"
+    - "heap"
+  description: "Go net/http/pprof debugging handler is exposed without authentication, exposing internal goroutines, heap profiles, and memory traces."
+  remediation: "Do not expose /debug/pprof on public web servers; bind pprof handlers strictly to internal debug ports."
+
+- id: exposed-swagger-ui
+  name: Exposed Swagger UI Documentation
+  category: exposure-misconfiguration
+  severity: info
+  path: "/swagger-ui.html"
+  method: "GET"
+  statusCodes: [200]
+  bodyPatterns:
+    - "swagger-ui"
+    - "Swagger UI"
+    - "id=\"swagger-ui\""
+  description: "Interactive Swagger UI is exposed publicly, detailing backend API endpoints, schemas, parameters, and authentication methods."
+  remediation: "Place API documentation behind administrative authentication in production environments."
+
+- id: exposed-swagger-json
+  name: Exposed Swagger Specification (swagger.json)
+  category: exposure-misconfiguration
+  severity: info
+  path: "/swagger.json"
+  method: "GET"
+  statusCodes: [200]
+  bodyPatterns:
+    - "\"swagger\":"
+    - "\"paths\":"
+    - "\"openapi\":"
+  description: "Publicly accessible Swagger JSON specification details internal API routes and schemas."
+  remediation: "Restrict access to internal API schemas in production."
+
+- id: exposed-openapi-json
+  name: Exposed OpenAPI Specification (openapi.json)
+  category: exposure-misconfiguration
+  severity: info
+  path: "/openapi.json"
+  method: "GET"
+  statusCodes: [200]
+  bodyPatterns:
+    - "\"openapi\":"
+    - "\"paths\":"
+    - "\"info\":"
+  description: "Publicly accessible OpenAPI JSON specification discloses API routes, parameters, and model definitions."
+  remediation: "Restrict access to OpenAPI specification files."
+
+- id: exposed-graphql-introspection
+  name: Exposed GraphQL Schema Introspection
+  category: exposure-misconfiguration
+  severity: medium
+  path: "/graphql?query={__schema{types{name}}}"
+  method: "GET"
+  statusCodes: [200]
+  bodyPatterns:
+    - "\"__schema\":"
+    - "\"data\":{\"__schema\":"
+  description: "GraphQL schema introspection is enabled in production, allowing complete discovery of queries, mutations, types, and fields."
+  remediation: "Disable introspection in production GraphQL engines (e.g., Apollo Server introspection: false)."
+
+- id: open-directory-listing
+  name: Open Directory Listing
+  category: exposure-misconfiguration
+  severity: medium
+  path: "/uploads/"
+  method: "GET"
+  statusCodes: [200]
+  bodyPatterns:
+    - "<title>Index of /"
+    - "Index of /uploads"
+    - "[To Parent Directory]"
+  description: "Web server directory browsing is enabled, displaying file indexes and uploaded files to unauthenticated users."
+  remediation: "Disable directory indexing (e.g. Apache 'Options -Indexes', Nginx 'autoindex off')."
+
+- id: exposed-server-status
+  name: Exposed Apache Server Status
+  category: exposure-misconfiguration
+  severity: low
+  path: "/server-status"
+  method: "GET"
+  statusCodes: [200]
+  bodyPatterns:
+    - "Apache Server Status for"
+    - "Server Version:"
+    - "Current Time:"
+  description: "Apache mod_status page is publicly accessible, leaking active requests, client IP addresses, and server worker performance."
+  remediation: "Require local authentication or restrict /server-status to internal administration IPs."
+
+- id: exposed-config-bak
+  name: Exposed Backup Configuration File
+  category: exposure-misconfiguration
+  severity: high
+  path: "/config.json.bak"
+  method: "GET"
+  statusCodes: [200]
+  bodyPatterns:
+    - "\"password\":"
+    - "\"secret\":"
+    - "\"api_key\":"
+    - "\"token\":"
+  description: "Configuration backup file (.bak) is accessible via HTTP, potentially revealing credentials and internal endpoints."
+  remediation: "Remove backup files and configure web server to deny access to .bak, .old, and .orig file extensions."

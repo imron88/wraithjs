@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { prisma } from "@wraithjs/db";
-import { loadConfig, encryptData, decryptData, computeScanDiff } from "@wraithjs/shared";
+import { loadConfig, encryptData, decryptData, computeScanDiff, detectTechStack } from "@wraithjs/shared";
 import { enumeratePassiveSubdomains } from "./enumerator/sources/index.js";
 import { filterLiveHosts } from "./enumerator/liveFilter.js";
 import { fingerprintWaf, getAdaptiveDelayMs } from "./waf/wafFingerprint.js";
@@ -16,6 +16,12 @@ import {
   queryShodanFavicon,
   HostFaviconResult,
 } from "./favicon/faviconCluster.js";
+import { getDnsRecordInventory } from "./dns/dnsInventory.js";
+import { checkDomainAxfr } from "./dns/axfrScanner.js";
+import { checkSubdomainTakeover } from "./dns/takeoverDetector.js";
+import { discoverTargetBuckets } from "./bucket/bucketProber.js";
+import { scanHostExposures } from "./exposure/exposureScanner.js";
+import { CandidateHost } from "./enumerator/types.js";
 
 export class ScanCancelledError extends Error {
   constructor(message = "Scan cancelled by user") {
@@ -463,11 +469,36 @@ export async function runScanPipeline(scanId: string): Promise<void> {
     candidatePorts.push(80, 443);
   }
 
-  // 1. Subdomain Enumeration
+  // 1. Subdomain Enumeration & External List Ingestion (Phase 14)
   await assertNotCancelled(scanId);
-  await logEvent(scanId, `Enumerating passive subdomains for ${domain}...`, "enumerate");
-  const candidates = await enumeratePassiveSubdomains(domain);
-  await logEvent(scanId, `Discovered ${candidates.length} candidate hostname(s)`, "enumerate");
+  let candidates: CandidateHost[] = [];
+
+  if (scan.target.kind === "subdomain-list" && scan.target.metadata) {
+    try {
+      const parsed = JSON.parse(scan.target.metadata);
+      if (Array.isArray(parsed.subdomains) && parsed.subdomains.length > 0) {
+        await logEvent(
+          scanId,
+          `Ingesting ${parsed.subdomains.length} external subdomain(s) from imported list...`,
+          "enumerate"
+        );
+        candidates = parsed.subdomains.map((sub: string) => {
+          const raw = sub.trim().replace(/^https?:\/\//i, "");
+          const hostPart = (raw.split("/")[0] || "").split(":")[0] || raw;
+          return {
+            hostname: hostPart,
+            source: "external-import",
+          };
+        });
+      }
+    } catch {}
+  }
+
+  if (candidates.length === 0) {
+    await logEvent(scanId, `Enumerating passive subdomains for ${domain}...`, "enumerate");
+    candidates = await enumeratePassiveSubdomains(domain);
+    await logEvent(scanId, `Discovered ${candidates.length} candidate hostname(s)`, "enumerate");
+  }
 
   // 2. Live Host Filtering
   await assertNotCancelled(scanId);
@@ -499,9 +530,25 @@ export async function runScanPipeline(scanId: string): Promise<void> {
   let totalFindingsCount = 0;
   const allFaviconResults: HostFaviconResult[] = [];
 
-  // Persist all discovered live hosts to DB immediately
+  // Parse any test fixtures or overrides from target metadata
+  let targetMeta: Record<string, any> = {};
+  if (scan.target.metadata) {
+    try {
+      targetMeta = JSON.parse(scan.target.metadata);
+    } catch {}
+  }
+
+  // Persist all discovered live hosts to DB immediately with full DNS inventory (Phase 14)
   const hostRecordIds = new Map<string, string>();
   for (const host of liveHosts) {
+    const dnsInventory = await getDnsRecordInventory(host.hostname);
+    // Allow mock CNAME from metadata for testing local fixtures
+    let cnameVal: string | null = dnsInventory.cname.length > 0 ? (dnsInventory.cname[0] ?? null) : null;
+    if (!cnameVal && targetMeta.mockCnames && targetMeta.mockCnames[host.hostname]) {
+      cnameVal = String(targetMeta.mockCnames[host.hostname]);
+      dnsInventory.cname = [cnameVal];
+    }
+
     const record = await prisma.host.create({
       data: {
         scanId,
@@ -509,9 +556,79 @@ export async function runScanPipeline(scanId: string): Promise<void> {
         alive: true,
         ip: host.ip,
         wafFingerprint: "None Detected",
+        cname: cnameVal,
+        dnsRecords: JSON.stringify(dnsInventory),
       },
     });
     hostRecordIds.set(`${host.hostname}:${host.port}`, record.id);
+
+    // Dangling-CNAME / Subdomain-Takeover Detection (Phase 14)
+    if (cnameVal) {
+      const takeover = await checkSubdomainTakeover(host.hostname, cnameVal, {
+        protocol: host.protocol,
+        port: host.port,
+        directProbeUrl: targetMeta.takeoverProbeUrl,
+      });
+
+      if (takeover && takeover.vulnerable) {
+        await logEvent(
+          scanId,
+          `[CRITICAL] Dangling CNAME takeover detected on ${host.hostname} -> ${cnameVal} (${takeover.service})`,
+          "detect"
+        );
+        await prisma.finding.create({
+          data: {
+            scanId,
+            category: "SubdomainTakeover",
+            severity: "critical",
+            confidence: "high",
+            redactedValue: `Dangling CNAME Takeover: ${host.hostname} -> ${cnameVal} (${takeover.service})`,
+            fileLine: `${host.hostname} CNAME ${cnameVal}`,
+            rawSnippet: JSON.stringify(takeover, null, 2),
+            metadata: JSON.stringify(takeover),
+            status: "active",
+          },
+        });
+        totalFindingsCount++;
+      }
+    }
+  }
+
+  // AXFR Zone Transfer Misconfiguration Check (Phase 14)
+  if (targetMeta.axfrNameservers || (domain && domain !== "localhost" && domain !== "127.0.0.1" && !domain.includes("::"))) {
+    await logEvent(
+      scanId,
+      `Auditing authoritative nameservers for AXFR zone transfer misconfigurations...`,
+      "detect"
+    );
+    const axfrResults = await checkDomainAxfr(
+      domain,
+      targetMeta.axfrNameservers,
+      targetMeta.axfrPort || 53
+    );
+    for (const res of axfrResults) {
+      if (res.allowed) {
+        await logEvent(
+          scanId,
+          `[HIGH] Authoritative nameserver ${res.nameserver} allows unrestricted AXFR zone transfers!`,
+          "detect"
+        );
+        await prisma.finding.create({
+          data: {
+            scanId,
+            category: "DnsMisconfiguration",
+            severity: "high",
+            confidence: "high",
+            redactedValue: `AXFR Zone Transfer Allowed on ${res.nameserver} (${domain})`,
+            fileLine: `${res.nameserver}:${res.port}`,
+            rawSnippet: JSON.stringify(res, null, 2),
+            metadata: JSON.stringify(res),
+            status: "active",
+          },
+        });
+        totalFindingsCount++;
+      }
+    }
   }
 
   // Prioritize primary target host first, then subdomains
@@ -540,8 +657,9 @@ export async function runScanPipeline(scanId: string): Promise<void> {
       break;
     }
 
-    // Probe WAF
+    // Probe WAF & Tech Stack (Phase 16)
     let hostWaf = "None Detected";
+    let hostTechStack = "Standard Web Server";
     const hostForUrl = host.hostname.includes(":") && !host.hostname.startsWith("[")
       ? `[${host.hostname}]`
       : host.hostname;
@@ -555,6 +673,8 @@ export async function runScanPipeline(scanId: string): Promise<void> {
       if (hostWaf !== "None Detected") {
         detectedWafGlobal = hostWaf;
       }
+      const techInfo = detectTechStack(probeRes.headers, probeBody);
+      hostTechStack = techInfo.summary;
     } catch {
       // continue
     }
@@ -569,6 +689,7 @@ export async function runScanPipeline(scanId: string): Promise<void> {
         where: { id: hostRecordId },
         data: {
           ...(hostWaf !== "None Detected" ? { wafFingerprint: hostWaf } : {}),
+          ...(hostTechStack !== "Standard Web Server" ? { techStack: hostTechStack } : {}),
           ...(faviconRes.hash !== null
             ? { faviconHash: faviconRes.hash, faviconPath: faviconRes.path }
             : {}),
@@ -672,6 +793,45 @@ export async function runScanPipeline(scanId: string): Promise<void> {
       }
     }
 
+    // 5.5. Scoped Exposure-Template Scanning (Phase 16)
+    await logEvent(
+      scanId,
+      `Auditing scoped exposure templates on ${host.hostname}:${host.port} (tech: ${hostTechStack})...`,
+      "detect"
+    );
+
+    const exposureFindings = await scanHostExposures(host, hostTechStack);
+    for (const exp of exposureFindings) {
+      await assertNotCancelled(scanId);
+      await prisma.finding.create({
+        data: {
+          scanId,
+          category: "exposure-misconfiguration",
+          severity: exp.severity,
+          confidence: "high",
+          redactedValue: exp.redactedValue,
+          fileLine: `${host.hostname}:${host.port}${exp.path}`,
+          rawSnippet: exp.rawSnippet,
+          metadata: JSON.stringify({
+            templateId: exp.templateId,
+            templateName: exp.templateName,
+            path: exp.path,
+            url: exp.url,
+            statusCode: exp.statusCode,
+            description: exp.description,
+            remediation: exp.remediation,
+            techStack: exp.techStack,
+          }),
+        },
+      });
+      totalFindingsCount++;
+      await logEvent(
+        scanId,
+        `[${exp.severity.toUpperCase()}] Exposed misconfiguration on ${host.hostname}: ${exp.templateName} (${exp.path})`,
+        "detect"
+      );
+    }
+
     // Update live counters in DB after processing each host
     await prisma.scan.update({
       where: { id: scanId },
@@ -731,6 +891,57 @@ export async function runScanPipeline(scanId: string): Promise<void> {
           confidence: "high",
           redactedValue: clusterTitle,
           fileLine: cluster.hosts.join(", "),
+          rawSnippet: JSON.stringify(snippetObj, null, 2),
+          metadata: JSON.stringify(snippetObj),
+          status: "active",
+        },
+      });
+      totalFindingsCount++;
+    }
+  }
+
+  // 6.5 Cloud Storage Bucket Discovery (Phase 15)
+  if (
+    targetMeta.mockBucketBaseUrls ||
+    (domain &&
+      domain !== "localhost" &&
+      domain !== "127.0.0.1" &&
+      !domain.includes("::"))
+  ) {
+    await logEvent(
+      scanId,
+      `Auditing cloud storage bucket permutations (S3, GCS, Azure) for ${domain}...`,
+      "detect"
+    );
+
+    const exposedBuckets = await discoverTargetBuckets(domain, {
+      maxPermutations: 24,
+      mockBaseUrls: targetMeta.mockBucketBaseUrls,
+      onProgress: async (msg) => {
+        await logEvent(scanId, msg, "detect");
+      },
+    });
+
+    for (const bucket of exposedBuckets) {
+      const title = `Publicly Listable ${bucket.provider.toUpperCase()} Bucket: ${bucket.bucketName}`;
+      const snippetObj = {
+        bucketName: bucket.bucketName,
+        provider: bucket.provider,
+        url: bucket.url,
+        listable: bucket.listable,
+        readable: bucket.readable,
+        statusCode: bucket.statusCode,
+        sampleObjects: bucket.sampleObjects,
+      };
+
+      await prisma.finding.create({
+        data: {
+          scanId,
+          category: "cloud-storage-exposure",
+          severity: "high",
+          confidence: "high",
+          redactedValue: title,
+          fileLine: bucket.url,
           rawSnippet: JSON.stringify(snippetObj, null, 2),
           metadata: JSON.stringify(snippetObj),
           status: "active",

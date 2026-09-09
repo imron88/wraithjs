@@ -9,3 +9,6 @@ export * from "./rateLimit.js";
 export * from "./depcheck.js";
 export * from "./webhook.js";
 export * from "./favicon.js";
+export * from "./dns.js";
+export * from "./bucket.js";
+export * from "./tech.js";

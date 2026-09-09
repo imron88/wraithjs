@@ -154,3 +154,171 @@ export function lookupFaviconFingerprint(
   return list.find((f) => f.hash === hash) || null;
 }
 
+export interface TakeoverFingerprint {
+  service: string;
+  cnamePatterns: string[];
+  responseSignatures: string[];
+  statusCodes?: number[];
+  severity: string;
+  documentation?: string;
+}
+
+let cachedTakeoverFingerprints: TakeoverFingerprint[] | null = null;
+
+export function loadTakeoverFingerprints(rulesDir?: string): TakeoverFingerprint[] {
+  if (cachedTakeoverFingerprints) {
+    return cachedTakeoverFingerprints;
+  }
+
+  const candidateDirs = [
+    rulesDir,
+    path.resolve(process.cwd(), "packages/rules/rules"),
+    path.resolve(process.cwd(), "../rules/rules"),
+    path.resolve(process.cwd(), "../../packages/rules/rules"),
+    path.resolve(import.meta.dirname, "../rules"),
+  ].filter(Boolean) as string[];
+
+  let targetDir = "";
+  for (const dir of candidateDirs) {
+    if (fs.existsSync(dir)) {
+      targetDir = dir;
+      break;
+    }
+  }
+
+  if (!targetDir) {
+    return [];
+  }
+
+  const takeoverFile = path.join(targetDir, "takeovers.yaml");
+  if (!fs.existsSync(takeoverFile)) {
+    return [];
+  }
+
+  try {
+    const content = fs.readFileSync(takeoverFile, "utf8");
+    const parsed = yaml.parse(content);
+    if (Array.isArray(parsed)) {
+      cachedTakeoverFingerprints = parsed as TakeoverFingerprint[];
+      return cachedTakeoverFingerprints;
+    }
+  } catch (err) {
+    console.warn("[Rules] Failed to parse takeovers.yaml:", err);
+  }
+
+  return [];
+}
+
+export function matchTakeover(
+  cname: string,
+  responseBody: string,
+  statusCode: number,
+  rulesDir?: string
+): TakeoverFingerprint | null {
+  const fingerprints = loadTakeoverFingerprints(rulesDir);
+  const cleanCname = cname.toLowerCase();
+
+  for (const fp of fingerprints) {
+    const cnameMatches = fp.cnamePatterns.some((pat) =>
+      cleanCname.includes(pat.toLowerCase())
+    );
+    if (!cnameMatches) continue;
+
+    if (fp.statusCodes && fp.statusCodes.length > 0) {
+      if (!fp.statusCodes.includes(statusCode)) {
+        continue;
+      }
+    }
+
+    const bodyMatches = fp.responseSignatures.some((sig) =>
+      responseBody.includes(sig)
+    );
+    if (bodyMatches) {
+      return fp;
+    }
+  }
+
+  return null;
+}
+
+export interface ExposureTemplate {
+  id: string;
+  name: string;
+  category: string;
+  severity: "critical" | "high" | "medium" | "low" | "info";
+  path: string;
+  method?: "GET" | "HEAD";
+  statusCodes?: number[];
+  bodyPatterns?: string[];
+  description: string;
+  remediation: string;
+}
+
+let cachedExposureTemplates: ExposureTemplate[] | null = null;
+
+export function loadExposureTemplates(rulesDir?: string): ExposureTemplate[] {
+  if (cachedExposureTemplates) {
+    return cachedExposureTemplates;
+  }
+
+  const candidateDirs = [
+    rulesDir,
+    path.resolve(process.cwd(), "packages/rules/rules"),
+    path.resolve(process.cwd(), "../rules/rules"),
+    path.resolve(process.cwd(), "../../packages/rules/rules"),
+    path.resolve(import.meta.dirname, "../rules"),
+  ].filter(Boolean) as string[];
+
+  let targetDir = "";
+  for (const dir of candidateDirs) {
+    if (fs.existsSync(dir)) {
+      targetDir = dir;
+      break;
+    }
+  }
+
+  if (!targetDir) {
+    return [];
+  }
+
+  const exposuresFile = path.join(targetDir, "exposures.yaml");
+  if (!fs.existsSync(exposuresFile)) {
+    return [];
+  }
+
+  try {
+    const content = fs.readFileSync(exposuresFile, "utf8");
+    const parsed = yaml.parse(content);
+    if (Array.isArray(parsed)) {
+      cachedExposureTemplates = parsed as ExposureTemplate[];
+      return cachedExposureTemplates;
+    }
+  } catch (err) {
+    console.warn("[Rules] Failed to parse exposures.yaml:", err);
+  }
+
+  return [];
+}
+
+export function matchExposure(
+  template: ExposureTemplate,
+  statusCode: number,
+  body: string
+): boolean {
+  if (template.statusCodes && template.statusCodes.length > 0) {
+    if (!template.statusCodes.includes(statusCode)) {
+      return false;
+    }
+  }
+
+  if (template.bodyPatterns && template.bodyPatterns.length > 0) {
+    const matched = template.bodyPatterns.some((pat) => body.includes(pat));
+    if (!matched) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+

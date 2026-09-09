@@ -26,9 +26,15 @@ export async function crawlLiveHostJs(
   const maxUrls = options.maxJsUrls ?? 500;
   const delayMs = options.requestDelayMs ?? 50;
   const timeoutMs = Math.min(options.timeoutMs ?? 3500, 3500);
-  const hostForUrl = host.hostname.includes(":") && !host.hostname.startsWith("[")
-    ? `[${host.hostname}]`
-    : host.hostname;
+  const hostForUrl =
+    host.ip === "127.0.0.1" &&
+    (host.hostname.endsWith(".local") ||
+      host.hostname.endsWith(".test") ||
+      host.hostname.endsWith(".localhost"))
+      ? "127.0.0.1"
+      : host.hostname.includes(":") && !host.hostname.startsWith("[")
+      ? `[${host.hostname}]`
+      : host.hostname;
   const baseUrl = `${host.protocol}://${hostForUrl}:${host.port}/`;
   const targetUrl = options.startPath ? new URL(options.startPath, baseUrl).href : baseUrl;
 
@@ -45,6 +51,7 @@ export async function crawlLiveHostJs(
       signal: AbortSignal.timeout(timeoutMs),
       headers: {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) WraithJS/2.0",
+        Host: host.hostname,
       },
     });
     if (res.ok) {

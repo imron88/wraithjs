@@ -34,6 +34,12 @@ export async function filterLiveHosts(
             resolvedIp = "127.0.0.1";
           } else if (cleanHost === "::1") {
             resolvedIp = "::1";
+          } else if (
+            cleanHost.endsWith(".localhost") ||
+            cleanHost.endsWith(".local") ||
+            cleanHost.endsWith(".test")
+          ) {
+            resolvedIp = "127.0.0.1";
           } else if (cleanHost.includes(":")) {
             resolvedIp = cleanHost;
           } else {
@@ -54,7 +60,13 @@ export async function filterLiveHosts(
         if (!resolvedIp) return [];
 
         // 2. HTTP/HTTPS reachability probe
-        const hostForUrl = cleanHost.includes(":") ? `[${cleanHost}]` : cleanHost;
+        const hostForUrl =
+          resolvedIp === "127.0.0.1" &&
+          (cleanHost.endsWith(".local") || cleanHost.endsWith(".test"))
+            ? "127.0.0.1"
+            : cleanHost.includes(":")
+            ? `[${cleanHost}]`
+            : cleanHost;
 
         const candidateLiveHosts: LiveHost[] = [];
 
@@ -66,7 +78,10 @@ export async function filterLiveHosts(
               let res = await fetch(url, {
                 method: "HEAD",
                 signal: AbortSignal.timeout(timeout),
-                headers: { "User-Agent": "Mozilla/5.0 WraithJS/2.0" },
+                headers: {
+                  "User-Agent": "Mozilla/5.0 WraithJS/2.0",
+                  Host: cleanHost,
+                },
               }).catch(() => null);
 
               // If HEAD gave 405 Method Not Allowed, try GET
