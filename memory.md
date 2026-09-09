@@ -411,3 +411,14 @@ WraithJS pivoted from a CLI-only tool to a **full web app on Next.js**, matching
   - TypeScript compilation clean across all packages and apps.
 - **Status**: **All 13 Phases (Phase 0 through Phase 12) Complete.**
 
+## Baseline Audit & Pre-Phase 13 Verification — 2026-09-10
+
+- **Audit & Fixes**:
+  - Enshrined Rules #21–#26 into `rules.md` (scoped exposure templates, authenticated role mapping inventory-only, read-only bucket discovery, detection-only takeover checks, passive AXFR queries, and offline favicon intelligence with optional BYO Shodan key).
+  - Migrated `@wraithjs/shared` tests (`rateLimit.test.ts`, `webhook.test.ts`) from vitest to native `node:test` and `node:assert/strict` with strict TypeScript typing; all 30 unit tests pass (100%).
+  - Updated `packages/rules` rule loader to ensure specific pattern rules (SaaS tokens, Cloud keys) take priority over generic catch-all rules.
+  - Recompiled all workspaces (`@wraithjs/shared`, `@wraithjs/rules`, `@wraithjs/db`, `@wraithjs/worker`, `wraithjs` CLI, and `@wraithjs/web` Next.js 15 production build) with 0 errors.
+  - Verified Definitions of Done for Phase 0 (`test-phase0-dod.mjs`), Phase 1 (`test-phase1-dod.mjs`), Phase 2 (`test-phase2-dod.mjs`), and the full 11-step Phase 12 E2E suite (`test-phase12-dod.mjs`) — all passing 100% with exit code 0.
+- **Status**: All requirements for Phases 0–12 verified and robust. Ready to begin Phase 13 (Favicon Intelligence / FavFreak-style clustering).
+
+

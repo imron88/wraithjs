@@ -31,6 +31,15 @@ These are non-negotiable for any AI agent (or human) working on this codebase. I
 19. **Dependencies must be free/OSS**, MIT/Apache/BSD-equivalent licensed, no paid-tier gating — this applies to npm packages, not to the optional cloud AI providers a user opts into with their own key.
 20. **Commit discipline.** One logical change per commit; message states which phase/module it belongs to.
 
+## Reconnaissance depth rules (Phases 13–18)
+
+21. **Scoped exposure templates only, never a general CVE/exploit engine.** `packages/rules/exposures.yaml` is strictly limited to misconfigurations and exposed sensitive resources (e.g. exposed `.git`/`.env`/backup files, unauthenticated admin panels, debug endpoints, exposed Swagger/GraphQL introspection, open directory listings). Do not implement exploit payloads, proof-of-concept exploits, or general CVE vulnerability signatures.
+22. **Authenticated application/API mapping is inventory-only.** Replaying endpoints across user roles produces a response-diff matrix for manual review. WraithJS never claims or issues an automated "access control vulnerability found" verdict. All supplied role tokens/cookies are encrypted at rest with AES-256-GCM, never logged in plaintext, and discarded after scan completion (unless explicitly saved for scheduled monitoring).
+23. **Cloud storage bucket discovery is strictly non-destructive and read-only.** Bounded bucket name permutations for S3, GCS, and Azure Blob Storage check only for bucket existence and public readability/listability using GET/HEAD queries. Never send PUT, POST, DELETE, or mutation requests, and never bulk-download bucket objects.
+24. **Dangling CNAME / takeover checks are detection-only.** Detect dangling DNS pointers by matching HTTP response signatures against known unclaimed resource patterns (e.g. GitHub Pages 404, S3 NoSuchBucket). Never claim, reserve, or hijack any unclaimed resource.
+25. **DNS AXFR / zone transfer checks are passive queries.** Query the target's authoritative nameservers for zone transfer capability to detect configuration errors. Never perform aggressive DNS attacks or spoofing.
+26. **Favicon intelligence is offline-capable with optional BYO Shodan key.** Favicon fetching, MurmurHash3 calculation, local dictionary matching (`packages/rules/favicons.yaml`), intra-scan asset clustering, and ready-to-use Shodan dork strings must work 100% offline without any API key. Live Shodan queries require a user-supplied key and must gracefully degrade if unconfigured.
+
 ## When in doubt
 
-If a task pushes toward rule 1–5 territory (scanning something not clearly authorized, building real exploitation/evasion instead of detection and polite-pacing, adding a phone-home call, or showing unredacted secrets somewhere new), stop and ask rather than proceeding.
+If a task pushes toward rule 1–5 or 21–26 territory (scanning something not clearly authorized, building real exploitation/evasion instead of detection and polite-pacing, adding a phone-home call, or showing unredacted secrets somewhere new), stop and ask rather than proceeding.

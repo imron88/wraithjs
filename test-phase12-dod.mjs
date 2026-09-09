@@ -317,7 +317,11 @@ async function runPhase12DodVerification() {
   }
 }
 
-runPhase12DodVerification().catch((err) => {
-  console.error("FATAL: Phase 12 DoD verification failed:", err);
-  process.exit(1);
-});
+runPhase12DodVerification()
+  .then(() => {
+    process.exit(0);
+  })
+  .catch((err) => {
+    console.error("FATAL: Phase 12 DoD verification failed:", err);
+    process.exit(1);
+  });

@@ -235,7 +235,11 @@ async function runPhase1DodVerification() {
   }
 }
 
-runPhase1DodVerification().catch((err) => {
-  console.error("\n❌ Verification failed:", err);
-  process.exit(1);
-});
+runPhase1DodVerification()
+  .then(() => {
+    process.exit(0);
+  })
+  .catch((err) => {
+    console.error("\n❌ Verification failed:", err);
+    process.exit(1);
+  });

@@ -54,7 +54,10 @@ export function loadDetectionRules(rulesDir?: string): DetectionRule[] {
   }
 
   const allRules: DetectionRule[] = [];
-  const files = fs.readdirSync(targetDir).filter((f) => f.endsWith(".yaml") || f.endsWith(".yml"));
+  const files = fs
+    .readdirSync(targetDir)
+    .filter((f) => f.endsWith(".yaml") || f.endsWith(".yml"))
+    .sort((a, b) => (a.includes("generic") ? 1 : b.includes("generic") ? -1 : a.localeCompare(b)));
 
   for (const file of files) {
     try {
