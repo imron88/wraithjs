@@ -246,17 +246,24 @@ export async function enumeratePassiveSubdomains(domain: string): Promise<Candid
     return results;
   }
 
+  // Strip leading www. for passive OSINT querying so we query the apex domain (e.g. pinterest.com)
+  const queryDomain = cleanDomain.replace(/^www\./, "");
+  if (queryDomain !== cleanDomain && !seen.has(queryDomain)) {
+    seen.add(queryDomain);
+    results.push({ hostname: queryDomain, source: "target" });
+  }
+
   const sources: Array<{ name: string; fn: () => Promise<string[]> }> = [
-    { name: "crt.sh", fn: () => fetchCrtSh(cleanDomain) },
-    { name: "hackertarget", fn: () => fetchHackerTarget(cleanDomain) },
-    { name: "alienvault", fn: () => fetchAlienVault(cleanDomain) },
-    { name: "anubis", fn: () => fetchAnubis(cleanDomain) },
-    { name: "threatminer", fn: () => fetchThreatMiner(cleanDomain) },
-    { name: "sublist3r", fn: () => fetchSublist3r(cleanDomain) },
-    { name: "rapiddns", fn: () => fetchRapidDNS(cleanDomain) },
-    { name: "urlscan", fn: () => fetchUrlScan(cleanDomain) },
-    { name: "certspotter", fn: () => fetchCertSpotter(cleanDomain) },
-    { name: "archive.org", fn: () => fetchArchiveOrg(cleanDomain) },
+    { name: "crt.sh", fn: () => fetchCrtSh(queryDomain) },
+    { name: "hackertarget", fn: () => fetchHackerTarget(queryDomain) },
+    { name: "alienvault", fn: () => fetchAlienVault(queryDomain) },
+    { name: "anubis", fn: () => fetchAnubis(queryDomain) },
+    { name: "threatminer", fn: () => fetchThreatMiner(queryDomain) },
+    { name: "sublist3r", fn: () => fetchSublist3r(queryDomain) },
+    { name: "rapiddns", fn: () => fetchRapidDNS(queryDomain) },
+    { name: "urlscan", fn: () => fetchUrlScan(queryDomain) },
+    { name: "certspotter", fn: () => fetchCertSpotter(queryDomain) },
+    { name: "archive.org", fn: () => fetchArchiveOrg(queryDomain) },
   ];
 
   const outcomes = await Promise.allSettled(sources.map((s) => s.fn()));

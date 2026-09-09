@@ -2,6 +2,29 @@ import { prisma } from "@wraithjs/db";
 import { runScanPipeline, ScanCancelledError } from "../pipeline.js";
 import { dispatchWebhooksForEvent } from "../webhook/dispatcher.js";
 
+export async function recoverStaleJobs(): Promise<void> {
+  try {
+    const staleJobs = await prisma.job.findMany({
+      where: { status: "processing" },
+    });
+    for (const job of staleJobs) {
+      console.log(`[JobRunner] Recovering interrupted job ${job.id} (scan: ${job.scanId}) back to pending.`);
+      await prisma.job.update({
+        where: { id: job.id },
+        data: { status: "pending", lockedAt: null },
+      });
+      if (job.scanId) {
+        await prisma.scan.update({
+          where: { id: job.scanId },
+          data: { status: "queued" },
+        });
+      }
+    }
+  } catch (err) {
+    console.error("[JobRunner] Failed to recover stale jobs:", err);
+  }
+}
+
 export async function processNextJob(): Promise<boolean> {
   // Find next pending job
   const job = await prisma.job.findFirst({

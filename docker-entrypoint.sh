@@ -3,6 +3,13 @@ set -e
 
 echo "=== [WraithJS Container Initialization] ==="
 
+# Ensure DATABASE_URL is appropriate for container environment (never a Windows host path)
+case "$DATABASE_URL" in
+  file:[A-Za-z]:*|"")
+    export DATABASE_URL="file:/data/wraithjs.db"
+    ;;
+esac
+
 # Ensure database directory exists
 mkdir -p /data
 

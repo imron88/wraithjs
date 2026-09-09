@@ -478,13 +478,60 @@ export async function runScanPipeline(scanId: string): Promise<void> {
     "filter"
   );
 
+  // Update candidate and live subdomain counters on scan record early so dashboard reflects status
+  await prisma.scan.update({
+    where: { id: scanId },
+    data: {
+      totalSubdomains: candidates.length,
+      aliveSubdomains: liveHosts.length,
+    },
+  });
+
   let detectedWafGlobal = "None Detected";
   let totalCrawledAssets = 0;
   let totalFindingsCount = 0;
 
-  // 3. Process each live host
+  // Persist all discovered live hosts to DB immediately
+  const hostRecordIds = new Map<string, string>();
   for (const host of liveHosts) {
+    const record = await prisma.host.create({
+      data: {
+        scanId,
+        hostname: host.hostname,
+        alive: true,
+        ip: host.ip,
+        wafFingerprint: "None Detected",
+      },
+    });
+    hostRecordIds.set(`${host.hostname}:${host.port}`, record.id);
+  }
+
+  // Prioritize primary target host first, then subdomains
+  const prioritizedHosts = [...liveHosts].sort((a, b) => {
+    if (a.hostname === domain) return -1;
+    if (b.hostname === domain) return 1;
+    if (a.hostname === `www.${domain}` || a.hostname === domain.replace(/^www\./, "")) return -1;
+    if (b.hostname === `www.${domain}` || b.hostname === domain.replace(/^www\./, "")) return 1;
+    return 0;
+  });
+
+  // Limit how many hosts are crawled in domain/smart mode to avoid endless crawls on large enterprise domains
+  const maxCrawlHosts = mode === "deep" ? 50 : 15;
+  const hostsToProcess = prioritizedHosts.slice(0, maxCrawlHosts);
+
+  // 3. Process each live host
+  for (const host of hostsToProcess) {
     await assertNotCancelled(scanId);
+
+    if (totalCrawledAssets >= modeConfig.maxJsUrls) {
+      await logEvent(
+        scanId,
+        `Reached maximum configured JavaScript URL cap (${modeConfig.maxJsUrls}) for ${modeConfig.name}. Concluding asset crawl.`,
+        "crawl"
+      );
+      break;
+    }
+
     // Probe WAF
     let hostWaf = "None Detected";
     const hostForUrl = host.hostname.includes(":") && !host.hostname.startsWith("[")
@@ -493,7 +540,7 @@ export async function runScanPipeline(scanId: string): Promise<void> {
 
     try {
       const probeRes = await fetch(`${host.protocol}://${hostForUrl}:${host.port}/`, {
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(4000),
       });
       const probeBody = await probeRes.text().catch(() => "");
       hostWaf = fingerprintWaf(probeRes.headers, probeBody);
@@ -504,34 +551,33 @@ export async function runScanPipeline(scanId: string): Promise<void> {
       // continue
     }
 
-    // Save Host record
-    const hostRecord = await prisma.host.create({
-      data: {
-        scanId,
-        hostname: host.hostname,
-        alive: true,
-        ip: host.ip,
-        wafFingerprint: hostWaf,
-      },
-    });
+    const hostRecordId = hostRecordIds.get(`${host.hostname}:${host.port}`);
+    if (hostRecordId && hostWaf !== "None Detected") {
+      await prisma.host.update({
+        where: { id: hostRecordId },
+        data: { wafFingerprint: hostWaf },
+      });
+    }
 
     // 4. Crawl JavaScript Assets
     const delayMs = getAdaptiveDelayMs(hostWaf, config.scanning.waf.requestDelayMs);
     const isDeepCrawl = mode === "deep" || Boolean(modeConfig.deepCrawl);
 
     let crawledAssets: any[] = [];
+    const remainingBudget = Math.max(1, modeConfig.maxJsUrls - totalCrawledAssets);
+
     if (isDeepCrawl) {
       await logEvent(
         scanId,
-        `Running Playwright deep dynamic crawl on ${host.hostname}:${host.port} (WAF: ${hostWaf}, delay: ${delayMs}ms, max: ${modeConfig.maxJsUrls} URLs)...`,
+        `Running Playwright deep dynamic crawl on ${host.hostname}:${host.port} (WAF: ${hostWaf}, delay: ${delayMs}ms, max: ${remainingBudget} URLs)...`,
         "crawl"
       );
 
       crawledAssets = await deepCrawlLiveHostJs(host, {
-        maxJsUrls: modeConfig.maxJsUrls,
+        maxJsUrls: remainingBudget,
         crawlDepth: config.scanning.caps.crawlDepth,
         requestDelayMs: delayMs,
-        timeoutMs: config.scanning.caps.timeoutMs,
+        timeoutMs: Math.min(config.scanning.caps.timeoutMs, 5000),
         startPath: targetStartPath,
         onEvent: async (msg) => {
           await logEvent(scanId, msg, "crawl");
@@ -545,10 +591,10 @@ export async function runScanPipeline(scanId: string): Promise<void> {
       );
 
       crawledAssets = await crawlLiveHostJs(host, {
-        maxJsUrls: modeConfig.maxJsUrls,
+        maxJsUrls: remainingBudget,
         crawlDepth: config.scanning.caps.crawlDepth,
         requestDelayMs: delayMs,
-        timeoutMs: config.scanning.caps.timeoutMs,
+        timeoutMs: Math.min(config.scanning.caps.timeoutMs, 5000),
         startPath: targetStartPath,
       });
     }
@@ -561,18 +607,22 @@ export async function runScanPipeline(scanId: string): Promise<void> {
     );
 
     // 5. Secret Detection & Endpoint Extraction
-    await logEvent(
-      scanId,
-      `Running secret detection and endpoint extraction on assets from ${host.hostname}...`,
-      "detect"
-    );
+    if (crawledAssets.length > 0) {
+      await logEvent(
+        scanId,
+        `Running secret detection and endpoint extraction on assets from ${host.hostname}...`,
+        "detect"
+      );
+    }
+
+    const currentHostId = hostRecordId || (await prisma.host.findFirst({ where: { scanId, hostname: host.hostname } }))!.id;
 
     for (const asset of crawledAssets) {
       await assertNotCancelled(scanId);
       // Save Asset record
       const assetRecord = await prisma.asset.create({
         data: {
-          hostId: hostRecord.id,
+          hostId: currentHostId,
           url: asset.url,
           contentHash: asset.contentHash,
           hasSourceMap: asset.hasSourceMap,

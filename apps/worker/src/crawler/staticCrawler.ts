@@ -25,7 +25,7 @@ export async function crawlLiveHostJs(
 ): Promise<CrawledAsset[]> {
   const maxUrls = options.maxJsUrls ?? 500;
   const delayMs = options.requestDelayMs ?? 100;
-  const timeoutMs = options.timeoutMs ?? 10000;
+  const timeoutMs = Math.min(options.timeoutMs ?? 5000, 5000);
   const hostForUrl = host.hostname.includes(":") && !host.hostname.startsWith("[")
     ? `[${host.hostname}]`
     : host.hostname;
@@ -160,7 +160,7 @@ export async function crawlLiveHostJs(
           const candidateMapUrl = `${jsUrl}.map`;
           const mapRes = await fetch(candidateMapUrl, {
             method: "HEAD",
-            signal: AbortSignal.timeout(3000),
+            signal: AbortSignal.timeout(1500),
           });
           const contentType = mapRes.headers.get("content-type") || "";
           if (

@@ -2,7 +2,7 @@ import dotenv from "dotenv";
 import { prisma } from "@wraithjs/db";
 import { loadConfig } from "@wraithjs/shared";
 import { loadDetectionRules } from "@wraithjs/rules";
-import { processNextJob } from "./queue/jobRunner.js";
+import { processNextJob, recoverStaleJobs } from "./queue/jobRunner.js";
 import { checkAndQueueMonitoredScans, calculateNextRun } from "./scheduler/monitorScheduler.js";
 
 dotenv.config();
@@ -29,7 +29,18 @@ async function updateHeartbeat() {
   }
 }
 
+// Keep heartbeat active every 5s independently of active job execution
+const heartbeatTimer = setInterval(() => {
+  if (isRunning) {
+    updateHeartbeat().catch(() => {});
+  }
+}, 5000);
+
 async function pollJobs() {
+  // Recover any stale or interrupted jobs on startup
+  await recoverStaleJobs();
+  await updateHeartbeat();
+
   while (isRunning) {
     try {
       await updateHeartbeat();
@@ -56,6 +67,7 @@ async function pollJobs() {
 process.on("SIGINT", () => {
   console.log("\n[Worker] Received SIGINT. Shutting down gracefully...");
   isRunning = false;
+  clearInterval(heartbeatTimer);
   process.exit(0);
 });
 
