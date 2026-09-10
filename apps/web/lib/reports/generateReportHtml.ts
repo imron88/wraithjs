@@ -452,6 +452,182 @@ export function generateReportHtml(data: ReportData): string {
     }
 
     ${
+      activeFindings.some((f) => f.category === "cloud-storage-exposure")
+        ? `<!-- Cloud Storage Bucket Exposures (Rule #23) -->
+        <h2>Public Cloud Storage Bucket Exposures</h2>
+        <div class="remediation-card avoid-break" style="border-left: 4px solid #ef4444; margin-bottom: 16px;">
+          <div class="rem-title" style="color: #f87171;">Hard Gate Rule #23 Compliance Notice</div>
+          <div class="rem-impact" style="margin-bottom: 0;">
+            WraithJS performs strictly read-only GET/HEAD requests to identify public bucket listing and read exposures. Zero mutation operations (PUT/DELETE/POST) and zero bulk downloading of bucket objects are conducted.
+          </div>
+        </div>
+        <table class="findings-table">
+          <thead>
+            <tr>
+              <th style="width: 15%;">Provider</th>
+              <th style="width: 30%;">Bucket Name</th>
+              <th style="width: 30%;">Endpoint URL</th>
+              <th style="width: 25%;">Exposure Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${activeFindings
+              .filter((f) => f.category === "cloud-storage-exposure")
+              .map((f) => {
+                let meta: any = {};
+                try {
+                  meta = JSON.parse(f.rawSnippet || "{}");
+                } catch {}
+                const provider = meta.provider || "Cloud Storage";
+                const bucketName = meta.bucketName || f.redactedValue;
+                const url = meta.url || f.fileLine || "—";
+                const sampleCount = Array.isArray(meta.sampleObjects) ? meta.sampleObjects.length : 0;
+                return `<tr class="avoid-break">
+                  <td><span class="sev-badge sev-high">${escapeHtml(provider.toUpperCase())}</span></td>
+                  <td><strong style="font-family: monospace; color: #fca5a5;">${escapeHtml(bucketName)}</strong></td>
+                  <td><span style="font-family: monospace; font-size: 8pt; color: #cbd5e1;">${escapeHtml(url)}</span></td>
+                  <td><span style="color: #f87171; font-weight: 600;">Public Listing Active (${sampleCount} sample objects)</span></td>
+                </tr>`;
+              })
+              .join("")}
+          </tbody>
+        </table>`
+        : ""
+    }
+
+    ${
+      activeFindings.some((f) => f.category === "SubdomainTakeover" || f.category === "DnsMisconfiguration")
+        ? `<!-- DNS & Subdomain Takeover Risks (Rule #25) -->
+        <h2>DNS &amp; Subdomain Takeover Analysis</h2>
+        <div class="remediation-card avoid-break" style="border-left: 4px solid #f97316; margin-bottom: 16px;">
+          <div class="rem-title" style="color: #fb923c;">Hard Gate Rule #25 Compliance Notice</div>
+          <div class="rem-impact" style="margin-bottom: 0;">
+            Subdomain takeovers and DNS misconfigurations are assessed via passive CNAME inspection and non-intrusive standard DNS queries. WraithJS never claims orphaned cloud resources or executes intrusive transfers.
+          </div>
+        </div>
+        <table class="findings-table">
+          <thead>
+            <tr>
+              <th style="width: 20%;">Finding Type</th>
+              <th style="width: 30%;">Target Host / Domain</th>
+              <th style="width: 30%;">DNS Pointer / Nameserver</th>
+              <th style="width: 20%;">Risk Assessment</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${activeFindings
+              .filter((f) => f.category === "SubdomainTakeover" || f.category === "DnsMisconfiguration")
+              .map((f) => {
+                let meta: any = {};
+                try {
+                  meta = JSON.parse(f.rawSnippet || "{}");
+                } catch {}
+                const type = f.category === "SubdomainTakeover" ? "Dangling CNAME Takeover" : "DNS AXFR Zone Transfer";
+                const host = meta.domain || f.fileLine || "Target Domain";
+                const pointer = meta.cname || meta.nameserver || f.redactedValue;
+                const risk = f.category === "SubdomainTakeover" ? (meta.service || "Unclaimed Cloud Service") : "Unrestricted Zone Transfer";
+                return `<tr class="avoid-break">
+                  <td><span class="sev-badge ${f.severity.toLowerCase() === "critical" ? "sev-critical" : "sev-high"}">${escapeHtml(type)}</span></td>
+                  <td><strong style="font-family: monospace; color: #fdba74;">${escapeHtml(host)}</strong></td>
+                  <td><span style="font-family: monospace; font-size: 8pt; color: #cbd5e1;">${escapeHtml(pointer)}</span></td>
+                  <td><span style="color: #f87171; font-weight: 600;">${escapeHtml(risk)}</span></td>
+                </tr>`;
+              })
+              .join("")}
+          </tbody>
+        </table>`
+        : ""
+    }
+
+    ${
+      activeFindings.some((f) => f.category === "exposure-misconfiguration")
+        ? `<!-- Scoped Misconfigurations & Sensitive Exposures (Rule #21) -->
+        <h2>Scoped Sensitive Exposures &amp; Misconfigurations</h2>
+        <div class="remediation-card avoid-break" style="border-left: 4px solid #eab308; margin-bottom: 16px;">
+          <div class="rem-title" style="color: #facc15;">Hard Gate Rule #21 Compliance Notice</div>
+          <div class="rem-impact" style="margin-bottom: 0;">
+            Discovery is strictly confined to unlinked files, exposed configuration artifacts, and sensitive management interfaces. WraithJS does not run generalized vulnerability scanners or exploit payloads.
+          </div>
+        </div>
+        <table class="findings-table">
+          <thead>
+            <tr>
+              <th style="width: 25%;">Exposure Template</th>
+              <th style="width: 20%;">Tech Stack</th>
+              <th style="width: 40%;">Exposed Path / URL</th>
+              <th style="width: 15%;">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${activeFindings
+              .filter((f) => f.category === "exposure-misconfiguration")
+              .map((f) => {
+                let meta: any = {};
+                try {
+                  meta = JSON.parse(f.rawSnippet || "{}");
+                } catch {}
+                const template = meta.templateName || f.redactedValue;
+                const tech = meta.techStack || "Web Application";
+                const url = meta.url || meta.path || f.fileLine || "—";
+                const status = meta.statusCode ? `HTTP ${meta.statusCode}` : "Accessible";
+                return `<tr class="avoid-break">
+                  <td><strong style="color: #fde047;">${escapeHtml(template)}</strong></td>
+                  <td><span class="sev-badge sev-info">${escapeHtml(tech)}</span></td>
+                  <td><span style="font-family: monospace; font-size: 8pt; color: #cbd5e1;">${escapeHtml(url)}</span></td>
+                  <td><span style="color: #ef4444; font-weight: 600;">${escapeHtml(status)}</span></td>
+                </tr>`;
+              })
+              .join("")}
+          </tbody>
+        </table>`
+        : ""
+    }
+
+    ${
+      activeFindings.some((f) => f.category === "AssetCluster")
+        ? `<!-- Favicon Asset Clustering (Rule #24) -->
+        <h2>Favicon Hash Asset Clusters</h2>
+        <div class="remediation-card avoid-break" style="border-left: 4px solid #8b5cf6; margin-bottom: 16px;">
+          <div class="rem-title" style="color: #a78bfa;">Hard Gate Rule #24 Compliance Notice</div>
+          <div class="rem-impact" style="margin-bottom: 0;">
+            Favicon hashes (Shodan MurmurHash3) cluster related infrastructure sharing identical icons or administrative templates, surfacing shadow-IT systems and uncatalogued hosts.
+          </div>
+        </div>
+        <table class="findings-table">
+          <thead>
+            <tr>
+              <th style="width: 20%;">Favicon Hash</th>
+              <th style="width: 25%;">Identified Software</th>
+              <th style="width: 35%;">Clustered Hosts</th>
+              <th style="width: 20%;">Shodan Query</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${activeFindings
+              .filter((f) => f.category === "AssetCluster")
+              .map((f) => {
+                let meta: any = {};
+                try {
+                  meta = JSON.parse(f.rawSnippet || "{}");
+                } catch {}
+                const hash = meta.hash !== undefined ? String(meta.hash) : f.redactedValue;
+                const software = meta.matchedSoftware || "Unknown Software Stack";
+                const hosts = Array.isArray(meta.hosts) ? meta.hosts.slice(0, 4).join(", ") + (meta.hosts.length > 4 ? ` (+${meta.hosts.length - 4} more)` : "") : "—";
+                const dork = meta.dork || `http.favicon.hash:${hash}`;
+                return `<tr class="avoid-break">
+                  <td><strong style="font-family: monospace; color: #c4b5fd;">${escapeHtml(hash)}</strong></td>
+                  <td><span class="sev-badge sev-info">${escapeHtml(software)}</span></td>
+                  <td><span style="font-family: monospace; font-size: 8pt; color: #cbd5e1;">${escapeHtml(hosts)}</span></td>
+                  <td><span style="font-family: monospace; font-size: 7.5pt; color: #94a3b8;">${escapeHtml(dork)}</span></td>
+                </tr>`;
+              })
+              .join("")}
+          </tbody>
+        </table>`
+        : ""
+    }
+
+    ${
       activeFindings.some((f) => f.category === "application-map")
         ? `<!-- Application Map (Role-Based Access Inventory - Rule #22) -->
         <h2>Application Map (Role-Based Access Inventory)</h2>
@@ -479,9 +655,17 @@ export function generateReportHtml(data: ReportData): string {
                   meta = JSON.parse(f.rawSnippet || "{}");
                 } catch {}
                 const area = meta.area || "root";
-                const ep = meta.endpoint || f.fileLine || f.redactedValue;
-                const reachable = (meta.rolesReachable || []).join(", ") || "None";
-                const blocked = (meta.rolesBlocked || []).join(", ") || "None";
+                const ep = meta.path || meta.endpoint || f.fileLine || f.redactedValue;
+                const reachable = (meta.rolesReachable && meta.rolesReachable.length > 0)
+                  ? meta.rolesReachable.join(", ")
+                  : (meta.roleStatus
+                      ? Object.entries(meta.roleStatus).filter(([_, s]: any) => s === 200 || s === 201).map(([r]) => r).join(", ")
+                      : "None");
+                const blocked = (meta.rolesBlocked && meta.rolesBlocked.length > 0)
+                  ? meta.rolesBlocked.join(", ")
+                  : (meta.roleStatus
+                      ? Object.entries(meta.roleStatus).filter(([_, s]: any) => s === 401 || s === 403).map(([r]) => r).join(", ")
+                      : "None");
                 return `<tr class="avoid-break">
                   <td><span class="sev-badge sev-info">${escapeHtml(area)}</span></td>
                   <td><strong style="font-family: monospace; color: #38bdf8;">${escapeHtml(ep)}</strong></td>

@@ -17,7 +17,7 @@ export default async function ScanDetailPage(props: {
         target: true,
         findings: {
           orderBy: { createdAt: "desc" },
-          take: 50,
+          take: 200,
         },
         events: {
           orderBy: { ts: "asc" },
@@ -71,7 +71,22 @@ export default async function ScanDetailPage(props: {
     confidence: f.confidence,
     redactedValue: f.redactedValue,
     fileLine: f.fileLine,
+    rawSnippet: f.rawSnippet,
+    metadata: f.metadata,
+    status: f.status,
+    ignoreReason: f.ignoreReason,
+    ignoredAt: f.ignoredAt ? f.ignoredAt.toISOString() : null,
+    aiImpact: f.aiImpact,
+    aiExploitation: f.aiExploitation,
+    aiRemediation: f.aiRemediation,
+    aiRank: f.aiRank,
     createdAt: f.createdAt.toISOString(),
+    scan: {
+      id: scan.id,
+      target: {
+        value: scan.target.value,
+      },
+    },
   }));
 
   return (

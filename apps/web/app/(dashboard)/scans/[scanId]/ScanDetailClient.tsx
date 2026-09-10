@@ -22,6 +22,8 @@ import { StatusPill } from "@/components/ui/StatusPill";
 import { SeverityBadge } from "@/components/ui/SeverityBadge";
 import { RedactedValue } from "@/components/ui/RedactedValue";
 import { TerminalDrawer, ScanEventItem } from "@/components/scans/TerminalDrawer";
+import { AttackSurfaceProfile } from "@/components/scans/AttackSurfaceProfile";
+import { FindingDetailModal, FindingDetailData } from "@/components/findings/FindingDetailModal";
 
 interface ScanTarget {
   id: string;
@@ -38,7 +40,22 @@ interface FindingItem {
   confidence: string;
   redactedValue: string;
   fileLine?: string | null;
+  rawSnippet?: string | null;
+  metadata?: string | null;
+  status?: string;
+  ignoreReason?: string | null;
+  ignoredAt?: string | Date | null;
+  aiImpact?: string | null;
+  aiExploitation?: string | null;
+  aiRemediation?: string | null;
+  aiRank?: number | null;
   createdAt: string | Date;
+  scan?: {
+    id: string;
+    target?: {
+      value: string;
+    };
+  };
 }
 
 interface ScanData {
@@ -80,6 +97,7 @@ export function ScanDetailClient({
   const [scan, setScan] = useState<ScanData>(initialScan);
   const [events, setEvents] = useState<ScanEventItem[]>(initialEvents);
   const [findings, setFindings] = useState<FindingItem[]>(initialFindings);
+  const [selectedFinding, setSelectedFinding] = useState<FindingDetailData | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [elapsedTime, setElapsedTime] = useState<string>("00:00");
   const eventSourceRef = useRef<EventSource | null>(null);
@@ -421,73 +439,21 @@ export function ScanDetailClient({
         </div>
       </div>
 
-      {/* Live Discovered Findings Preview */}
-      <div className="rounded-xl border border-surface-border bg-surface overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-surface-border flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <ShieldAlert className="w-4 h-4 text-accent" />
-            <h2 className="text-sm font-semibold text-slate-100 font-mono">
-              Live Findings Feed
-            </h2>
-            <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-slate-900 text-slate-400 border border-slate-800">
-              {findings.length} detected
-            </span>
-          </div>
+      {/* Unified Attack Surface Profile View (Phase 18) */}
+      <AttackSurfaceProfile
+        findings={findings as any}
+        scanId={scan.id}
+        target={scan.target.value}
+        onRevealRequest={handleReveal}
+        onFindingClick={(finding) => setSelectedFinding(finding as any)}
+      />
 
-          <Link
-            href="/findings"
-            className="text-xs font-mono text-cyan-400 hover:text-cyan-300 flex items-center gap-1"
-          >
-            <span>All Findings</span>
-            <ExternalLink className="w-3 h-3" />
-          </Link>
-        </div>
-
-        {findings.length === 0 ? (
-          <div className="p-8 text-center text-xs font-mono text-slate-500">
-            {isTerminal
-              ? "Zero findings discovered on this target."
-              : "Scanning in progress... Discovered findings will appear here in real-time."}
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left font-mono text-xs">
-              <thead className="bg-[#0a0d14] text-slate-400 border-b border-slate-800">
-                <tr>
-                  <th className="py-2.5 px-4 font-semibold">Severity</th>
-                  <th className="py-2.5 px-4 font-semibold">Category</th>
-                  <th className="py-2.5 px-4 font-semibold">Evidence / Secret</th>
-                  <th className="py-2.5 px-4 font-semibold">Location</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-850">
-                {findings.map((finding) => (
-                  <tr
-                    key={finding.id}
-                    className="hover:bg-slate-900/40 transition-colors"
-                  >
-                    <td className="py-2.5 px-4 whitespace-nowrap">
-                      <SeverityBadge severity={finding.severity} />
-                    </td>
-                    <td className="py-2.5 px-4 text-slate-200 whitespace-nowrap font-medium">
-                      {finding.category}
-                    </td>
-                    <td className="py-2.5 px-4 max-w-xs truncate">
-                      <RedactedValue
-                        redacted={finding.redactedValue}
-                        onRevealRequest={() => handleReveal(finding.id)}
-                      />
-                    </td>
-                    <td className="py-2.5 px-4 text-slate-400 truncate max-w-xs text-[11px]">
-                      {finding.fileLine || "—"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+      <FindingDetailModal
+        finding={selectedFinding}
+        isOpen={Boolean(selectedFinding)}
+        onClose={() => setSelectedFinding(null)}
+        onRevealRequest={handleReveal}
+      />
 
       {/* Terminal Drawer (Live Activity Stream) */}
       <div>

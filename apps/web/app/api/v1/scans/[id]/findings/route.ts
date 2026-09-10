@@ -65,6 +65,8 @@ export async function GET(
           severity: true,
           confidence: true,
           redactedValue: true,
+          rawSnippet: true,
+          metadata: true,
           fileLine: true,
           status: true,
           aiImpact: true,

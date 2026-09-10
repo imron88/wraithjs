@@ -593,3 +593,35 @@ WraithJS pivoted from a CLI-only tool to a **full web app on Next.js**, matching
   - Production build across `@wraithjs/shared`, `@wraithjs/worker`, and `@wraithjs/web` compiles cleanly with 0 TypeScript/ESLint errors.
 - **Status**: **Phase 17 Definition of Done Fully Met.**
 - **Next**: Phase 18 (Unified Correlation, Reporting & Final Polish).
+
+## Phase 18: Unified Correlation, Reporting & Final Polish
+- **Scope & Goals**:
+  - Unify all 7 finding categories into a single, cohesive **Attack Surface Profile** view on target scans (`Credentials/Secrets`, `Routes/Endpoints`, `Cloud Storage Exposures`, `DNS/Takeovers`, `Exposed Misconfigurations`, `Favicon Clusters`, `Application Surface Map`).
+  - Extend Attack Surface Monitoring (Phase 8) diffing to seamlessly monitor and flag newly-listable buckets, newly-dangling CNAME takeovers, and newly-exposed files alongside secrets.
+  - Enrich HTML/PDF report generator with dedicated compliance sections and remediation steps for all 7 dimensions.
+  - Update REST API endpoints (`/api/v1/findings` and `/api/v1/scans/[id]/findings`) to surface `rawSnippet` and structured `metadata`.
+  - Conduct full security and ethics audit pass across Rules 1–26 before final completion.
+- **Key Files & Changes**:
+  - `apps/web/components/scans/AttackSurfaceProfile.tsx`:
+    - Created unified 7-dimension profile view with responsive category pills, severity badges, live count metrics, search filtering, Rule #4 unmasking integration, and interactive modal inspection.
+  - `apps/web/components/findings/FindingDetailModal.tsx`:
+    - Integrated Application Surface Map card showing route, HTTP method, area tag, role reachability matrix, response shape diff status, and Hard Gate Rule #22 compliance notice.
+  - `apps/web/app/(dashboard)/scans/[scanId]/ScanDetailClient.tsx`:
+    - Replaced generic findings table with `AttackSurfaceProfile` and connected finding selection with `FindingDetailModal`.
+  - `apps/web/app/(dashboard)/scans/[scanId]/page.tsx`:
+    - Increased findings query limit and serialized all metadata fields (`rawSnippet`, `metadata`, `status`, AI attributes) for client hydration.
+  - `apps/web/app/api/v1/findings/route.ts` & `apps/web/app/api/v1/scans/[id]/findings/route.ts`:
+    - Included `rawSnippet` and `metadata` in Prisma select projections while preserving strict Rule #4 secret masking.
+  - `apps/web/lib/reports/generateReportHtml.ts`:
+    - Added dedicated report sections with Hard Gate compliance notices for Public Cloud Storage Exposures (Rule #23), DNS & Subdomain Takeover Analysis (Rule #25), Scoped Sensitive Exposures & Misconfigurations (Rule #21), Favicon Hash Asset Clusters (Rule #24), and Application Surface Map (Rule #22).
+  - `test-phase18-dod.mjs`: Complete automated 5-step Definition of Done verification suite.
+- **Verification Results**:
+  - `test-phase18-dod.mjs` passed all 5/5 verification checks with exit code 0:
+    1. Single scan against fixture target successfully populated all 7 surface categories in database.
+    2. `computeScanDiff` detected and partitioned newly exposed storage/DNS/misconfig findings into deltas (+3 new).
+    3. Webhook and Slack alert payloads properly formatted all categories while strictly enforcing Rule #4 redaction.
+    4. HTML/PDF report template generated dedicated sections and remediation guidance for all 7 dimensions.
+    5. Security and ethics audit verified adherence to Rules 1–26 (read-only queries, no exploit payloads, inventory-only role mapping, AES-256-GCM encryption).
+  - Production build (`npm.cmd run build`) completed successfully across all workspaces with 0 errors.
+- **Status**: **Phase 18 Definition of Done Fully Met. All 18 Phases of WraithJS v2 are Complete!**
+

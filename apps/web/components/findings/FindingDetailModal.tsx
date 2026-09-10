@@ -11,6 +11,7 @@ import {
   Check,
   Copy,
   Database,
+  Layers,
 } from "lucide-react";
 import { SeverityBadge } from "@/components/ui/SeverityBadge";
 import { RedactedValue } from "@/components/ui/RedactedValue";
@@ -45,9 +46,9 @@ interface FindingDetailModalProps {
   finding: FindingDetailData | null;
   isOpen: boolean;
   onClose: () => void;
-  onIgnoreClick: (finding: FindingDetailData) => void;
-  onRestoreClick: (findingId: string) => Promise<void>;
-  onRevealRequest: (findingId: string) => Promise<string>;
+  onIgnoreClick?: (finding: FindingDetailData) => void;
+  onRestoreClick?: (findingId: string) => Promise<void>;
+  onRevealRequest?: (findingId: string) => Promise<string>;
 }
 
 export function FindingDetailModal({
@@ -115,6 +116,16 @@ export function FindingDetailModal({
     }
   }
 
+  let appMapMeta: any = null;
+  if (finding?.category === "application-map") {
+    const raw = finding.metadata || finding.rawSnippet;
+    if (raw) {
+      try {
+        appMapMeta = JSON.parse(raw);
+      } catch {}
+    }
+  }
+
   // Sync AI state whenever finding changes
   React.useEffect(() => {
     if (finding) {
@@ -158,6 +169,7 @@ export function FindingDetailModal({
   if (!isOpen || !finding) return null;
 
   const handleRestore = async () => {
+    if (!onRestoreClick) return;
     setRestoring(true);
     try {
       await onRestoreClick(finding.id);
@@ -231,7 +243,11 @@ export function FindingDetailModal({
             <div className="p-3 rounded-lg bg-[#0a0d14] border border-slate-850 flex items-center justify-between">
               <RedactedValue
                 redacted={finding.redactedValue}
-                onRevealRequest={() => onRevealRequest(finding.id)}
+                onRevealRequest={
+                  onRevealRequest
+                    ? () => onRevealRequest(finding.id)
+                    : undefined
+                }
               />
               <span className="text-[11px] text-slate-500 font-mono">
                 Hard Gate Rule #4 Protected
@@ -463,6 +479,71 @@ export function FindingDetailModal({
             </div>
           )}
 
+          {/* Application Surface Map Card (Phase 17) */}
+          {appMapMeta && (
+            <div className="p-4 rounded-lg bg-indigo-950/20 border border-indigo-800/60 space-y-3 font-mono text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-indigo-400 font-semibold flex items-center gap-1.5">
+                  <Layers className="w-3.5 h-3.5 text-indigo-400" />
+                  Authenticated Surface Map Entry
+                </span>
+                <span className="px-2 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-700/60 text-[10px] uppercase">
+                  Area: {appMapMeta.area || "general"}
+                </span>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between p-2 rounded bg-black/60 border border-indigo-900/40">
+                  <span className="text-slate-400 text-[11px]">Route / Method:</span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="px-1.5 py-0.5 rounded bg-indigo-900/60 text-indigo-300 font-bold text-[10px]">
+                      {appMapMeta.method || "GET"}
+                    </span>
+                    <code className="text-amber-300 text-xs font-semibold">{appMapMeta.path}</code>
+                  </div>
+                </div>
+
+                {appMapMeta.roleStatus && Object.keys(appMapMeta.roleStatus).length > 0 && (
+                  <div className="p-2 rounded bg-black/60 border border-indigo-900/40 space-y-1.5">
+                    <span className="text-slate-400 text-[11px] block">Role Reachability Matrix:</span>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                      {Object.entries(appMapMeta.roleStatus).map(([role, status]) => (
+                        <div
+                          key={role}
+                          className="flex items-center justify-between px-2 py-1 rounded bg-slate-900/80 border border-slate-800 text-[11px]"
+                        >
+                          <span className="text-slate-300 capitalize">{role}</span>
+                          <span
+                            className={`font-semibold ${
+                              status === 200 || status === 201
+                                ? "text-emerald-400"
+                                : status === 401 || status === 403
+                                ? "text-amber-400"
+                                : "text-slate-400"
+                            }`}
+                          >
+                            HTTP {String(status)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {appMapMeta.shapeDiff?.detected && (
+                  <div className="p-2 rounded bg-amber-950/30 border border-amber-800/40 text-[11px] text-amber-300 flex items-center gap-2">
+                    <AlertCircle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <span>Response schema difference detected across authenticated role tiers.</span>
+                  </div>
+                )}
+              </div>
+
+              <p className="text-[11px] text-indigo-300/80">
+                Rule #22 Enforced: Surface mapping strictly catalogs authorized endpoints & state matrix without vulnerability exploitation.
+              </p>
+            </div>
+          )}
+
           {/* Code Snippet Context */}
           {finding.rawSnippet && (
             <div className="space-y-1.5">
@@ -606,7 +687,7 @@ export function FindingDetailModal({
           </span>
 
           <div className="flex items-center gap-2">
-            {finding.status === "active" ? (
+            {finding.status === "active" && onIgnoreClick ? (
               <button
                 onClick={() => {
                   onClose();
@@ -616,7 +697,7 @@ export function FindingDetailModal({
               >
                 Ignore Finding
               </button>
-            ) : (
+            ) : finding.status !== "active" && onRestoreClick ? (
               <button
                 onClick={handleRestore}
                 disabled={restoring}
@@ -624,7 +705,7 @@ export function FindingDetailModal({
               >
                 {restoring ? "Restoring..." : "Restore to Active"}
               </button>
-            )}
+            ) : null}
 
             <button
               onClick={onClose}
