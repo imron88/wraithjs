@@ -522,3 +522,35 @@ WraithJS pivoted from a CLI-only tool to a **full web app on Next.js**, matching
   - Production build across all monorepo workspaces compiles cleanly with 0 TypeScript/ESLint errors.
 - **Status**: **Phase 15 Definition of Done Fully Met.**
 - **Next**: Phase 16 (Scoped Exposure-Template Scanning).
+
+## Phase 16 Completion — 2026-09-10
+
+- **Built**:
+  - `packages/rules/rules/exposures.yaml`: Curated, user-editable exposure template pack with 16 scoped misconfiguration/exposure signatures (Rule #14 data file, not code). Covers: exposed `.git/HEAD`, `.git/config`, `.env`, `.env.local`, `backup.sql`, `database.sql`, Spring Boot Actuator (`/actuator/env`, `/actuator/health`), Go pprof (`/debug/pprof/`), Swagger UI/JSON, OpenAPI JSON, GraphQL introspection, open directory listing (`/uploads/`), Apache `/server-status`, and `.bak` backup files. Strictly conforms to Rule #21 — zero CVE/exploit signatures.
+  - `packages/rules/src/index.ts`: Added `ExposureTemplate` interface, `loadExposureTemplates()` loader from `exposures.yaml`, and `matchExposure(template, statusCode, body)` matching engine.
+  - `packages/shared/src/tech.ts`: Tech stack fingerprinting engine (`detectTechStack`) matching known signatures (Next.js, React, Vue.js, Angular, Svelte, Spring Boot, Express, Laravel, Django, Rails, WordPress, Drupal) from response headers, generator meta tags, and HTML body patterns. `extractGeneratorMeta(htmlBody)` for `<meta name="generator">` parsing.
+  - `packages/shared/src/tech.test.ts`: Automated unit tests (5 tests) covering generator tag extraction, multi-framework detection (Next.js+React+Nginx), Spring Boot actuator detection, WordPress CMS fingerprinting, and graceful empty-body handling.
+  - `packages/shared/src/remediation.ts`: Added actionable remediation guide for `exposure-misconfiguration`.
+  - `packages/shared/src/index.ts`: Exported `tech.js` module.
+  - `packages/db/prisma/schema.prisma`: Added `techStack String?` to `model Host`. Synced to SQLite via `prisma db push` and generated Prisma Client.
+  - `apps/worker/src/exposure/exposureScanner.ts`:
+    - `scanHostExposures(host, techStack?)`: Probes each live host against all loaded exposure templates using only `GET`/`HEAD` requests (rejects mutation methods).
+    - `sanitizeExposureSnippet(content)`: Masks credentials, passwords, and API keys in evidence snippets per Rule #4.
+    - Returns structured `ExposureFinding[]` with template metadata, URL, status code, description, and remediation.
+  - `apps/worker/src/pipeline.ts`:
+    - Integrated `detectTechStack` into host probe loop; persists `techStack` on `Host` DB record alongside WAF fingerprint.
+    - Integrated step 5.5 `scanHostExposures` after secret/endpoint detection; records `exposure-misconfiguration` findings with template metadata and host tech stack annotation.
+  - `apps/web/components/findings/FindingDetailModal.tsx`: Added `metadata` field to `FindingDetailData` interface. Added dedicated Exposure Misconfiguration Card with amber styling, template name, exposed path, endpoint URL, HTTP status, tech stack badge, description, and Rule #21 compliance note.
+  - `test-phase16-dod.mjs`: Complete automated 6-step Definition of Done verification suite.
+- **Verification Results**:
+  - `test-phase16-dod.mjs` passed all 6/6 verification steps with exit code 0:
+    1. Tech stack fingerprinting accurately detected Next.js, React, and Nginx from response headers and HTML body markers.
+    2. Rule #21 verified: All 16 exposure templates scoped to misconfigurations/exposures; zero CVE/exploit signatures; all methods GET/HEAD only.
+    3. Mock vulnerable and clean fixture servers started on ports 3087 and 3088.
+    4. Exposed `.git/HEAD` (high), `/debug/pprof/` (medium), and `.env` (critical) correctly flagged on vulnerable host; Rule #4 redaction verified (passwords and AWS keys masked in snippets); clean host produced exactly 0 findings.
+    5. Full scan pipeline E2E: completed scan with 3 exposure findings, host tech stack saved to DB as `"Next.js 15, Next.js, React, Nginx"`, finding metadata annotated with tech stack.
+    6. Web Findings API returned exposure findings; remediation guide `"Publicly Exposed Sensitive File / Management Endpoint"` verified with 4 actionable steps.
+  - All 43/43 `@wraithjs/shared` unit tests passing 100% (including 5 new tech stack tests).
+  - Production build across all monorepo workspaces compiles cleanly with 0 TypeScript/ESLint errors.
+- **Status**: **Phase 16 Definition of Done Fully Met.**
+- **Next**: Phase 17 (Authenticated Application/API Surface Mapping).
