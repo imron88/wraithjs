@@ -98,3 +98,4 @@ if (isDirectRun) {
 }
 
 export { processNextJob, updateHeartbeat, checkAndQueueMonitoredScans, calculateNextRun };
+export * from "./appmap/appMapScanner.js";

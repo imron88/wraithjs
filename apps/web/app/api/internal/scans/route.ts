@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@wraithjs/db";
+import { encryptData } from "@wraithjs/shared";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +37,21 @@ export async function GET(request: Request) {
     console.error("[API internal/scans] GET error:", err);
     return NextResponse.json({ error: "Failed to fetch scans" }, { status: 500 });
   }
+}
+
+function extractEncryptedRoleCredentials(body: any): any[] | undefined {
+  if (Array.isArray(body.encryptedRoleCredentials)) {
+    return body.encryptedRoleCredentials;
+  }
+  if (Array.isArray(body.roleCredentials) && body.roleCredentials.length > 0) {
+    const encKey = process.env.APP_ENCRYPTION_KEY || "wraithjs_local_dev_encryption_key_32_bytes_long_ok";
+    return body.roleCredentials.map((c: any) => ({
+      roleName: String(c.roleName || "user"),
+      headerName: String(c.headerName || "Authorization"),
+      encryptedHeaderValue: encryptData(String(c.headerValue || ""), encKey),
+    }));
+  }
+  return undefined;
 }
 
 export async function POST(request: Request) {
@@ -138,13 +154,19 @@ export async function POST(request: Request) {
         if (!target) {
           return NextResponse.json({ error: "Target hostname or URL is required" }, { status: 400 });
         }
-        if (body.mockCnames || body.takeoverProbeUrl || body.axfrNameservers || body.axfrPort) {
-          metadataStr = JSON.stringify({
-            mockCnames: body.mockCnames,
-            takeoverProbeUrl: body.takeoverProbeUrl,
-            axfrNameservers: body.axfrNameservers,
-            axfrPort: body.axfrPort,
-          });
+        const encryptedRoleCredentials = extractEncryptedRoleCredentials(body);
+        const metaObj: Record<string, any> = {};
+        if (body.mockCnames) metaObj.mockCnames = body.mockCnames;
+        if (body.takeoverProbeUrl) metaObj.takeoverProbeUrl = body.takeoverProbeUrl;
+        if (body.axfrNameservers) metaObj.axfrNameservers = body.axfrNameservers;
+        if (body.axfrPort) metaObj.axfrPort = body.axfrPort;
+        if (encryptedRoleCredentials) metaObj.encryptedRoleCredentials = encryptedRoleCredentials;
+        if (body.appMapBaseUrl) metaObj.appMapBaseUrl = body.appMapBaseUrl;
+        if (body.testEndpoints) metaObj.testEndpoints = body.testEndpoints;
+        if (body.saveForMonitoring) metaObj.saveForMonitoring = true;
+
+        if (Object.keys(metaObj).length > 0) {
+          metadataStr = JSON.stringify(metaObj);
         }
       }
     }

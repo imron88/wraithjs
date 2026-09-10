@@ -135,6 +135,18 @@ export const CATEGORY_REMEDIATIONS: Record<string, RemediationGuide> = {
       "Rotate any environment secrets or database passwords disclosed through exposed files.",
     ],
   },
+  "application-map": {
+    category: "application-map",
+    title: "Application Map & Role-Based Access Control Review Guidance",
+    impact:
+      "Endpoints reachable under unexpected user roles or with unexpected status codes may indicate broken function level authorization (BFLA), broken object level authorization (BOLA/IDOR), or inconsistent access-control enforcement across application routes.",
+    steps: [
+      "Manually review the Application Map response-diff matrix to verify that administrative, management, and privileged routes strictly reject unprivileged or anonymous requests with 401/403.",
+      "Ensure server-side authorization checks are enforced uniformly on every endpoint and cannot be bypassed by navigating directly to unlinked API routes.",
+      "Compare response shapes across roles to verify that sensitive tenant data or administrative fields are not leaked to lower-privileged users.",
+      "Ensure test session credentials/tokens are rotated and invalidated according to security lifecycle policies.",
+    ],
+  },
 };
 
 export const DEFAULT_REMEDIATION: RemediationGuide = {

@@ -42,6 +42,10 @@ export default function NewScanPage() {
   const [ports, setPorts] = useState("");
   const [ipv6Enabled, setIpv6Enabled] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [roleCredentials, setRoleCredentials] = useState<
+    Array<{ roleName: string; headerName: string; headerValue: string }>
+  >([]);
+  const [appMapBaseUrl, setAppMapBaseUrl] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -71,6 +75,14 @@ export default function NewScanPage() {
         ports: ports.trim() || undefined,
         ipv6Enabled,
       };
+
+      const validRoles = roleCredentials.filter((r) => r.roleName.trim() && r.headerValue.trim());
+      if (validRoles.length > 0) {
+        bodyPayload.roleCredentials = validRoles;
+        if (appMapBaseUrl.trim()) {
+          bodyPayload.appMapBaseUrl = appMapBaseUrl.trim();
+        }
+      }
 
       if (tab === "single") {
         if (!target.trim()) {
@@ -564,6 +576,86 @@ export default function NewScanPage() {
                 <label htmlFor="ipv6" className="text-xs font-medium text-slate-300 font-mono cursor-pointer">
                   Enable IPv6 Resolution (AAAA DNS records and [::1] targets)
                 </label>
+              </div>
+
+              {/* Authenticated Application Surface Mapping (Phase 17) */}
+              <div className="pt-4 border-t border-surface-border/60 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <label className="text-xs font-semibold text-slate-200 font-mono block">
+                      Role Credentials (Authenticated Application Mapping)
+                    </label>
+                    <span className="text-[10px] text-slate-500 font-mono block">
+                      Supply session cookies or authorization tokens for roles you own. Encrypted at rest (AES-256-GCM), discarded post-scan.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setRoleCredentials([
+                        ...roleCredentials,
+                        { roleName: "", headerName: "Authorization", headerValue: "" },
+                      ])
+                    }
+                    className="px-2.5 py-1 rounded bg-cyan-950/60 hover:bg-cyan-900/60 text-cyan-400 border border-cyan-500/30 text-[11px] font-mono transition"
+                  >
+                    + Add Role
+                  </button>
+                </div>
+
+                {roleCredentials.length > 0 && (
+                  <div className="space-y-2">
+                    {roleCredentials.map((role, idx) => (
+                      <div
+                        key={idx}
+                        className="p-3 rounded-lg bg-surface border border-surface-border flex flex-col md:flex-row gap-2 items-start md:items-center"
+                      >
+                        <input
+                          type="text"
+                          value={role.roleName}
+                          onChange={(e) => {
+                            const updated = [...roleCredentials];
+                            updated[idx].roleName = e.target.value;
+                            setRoleCredentials(updated);
+                          }}
+                          placeholder="Role (e.g. admin, user)"
+                          className="w-full md:w-1/4 px-2.5 py-1.5 text-xs rounded bg-surface-elevated border border-surface-border text-slate-100 font-mono focus:outline-none focus:border-cyan-500"
+                        />
+                        <input
+                          type="text"
+                          value={role.headerName}
+                          onChange={(e) => {
+                            const updated = [...roleCredentials];
+                            updated[idx].headerName = e.target.value;
+                            setRoleCredentials(updated);
+                          }}
+                          placeholder="Header (e.g. Cookie, Authorization)"
+                          className="w-full md:w-1/4 px-2.5 py-1.5 text-xs rounded bg-surface-elevated border border-surface-border text-slate-100 font-mono focus:outline-none focus:border-cyan-500"
+                        />
+                        <input
+                          type="password"
+                          value={role.headerValue}
+                          onChange={(e) => {
+                            const updated = [...roleCredentials];
+                            updated[idx].headerValue = e.target.value;
+                            setRoleCredentials(updated);
+                          }}
+                          placeholder="Token / Cookie Value"
+                          className="w-full md:flex-1 px-2.5 py-1.5 text-xs rounded bg-surface-elevated border border-surface-border text-slate-100 font-mono focus:outline-none focus:border-cyan-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRoleCredentials(roleCredentials.filter((_, i) => i !== idx));
+                          }}
+                          className="text-xs text-rose-400 hover:text-rose-300 font-mono px-2 py-1"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           )}

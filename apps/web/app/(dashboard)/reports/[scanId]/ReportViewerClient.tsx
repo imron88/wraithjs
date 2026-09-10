@@ -300,6 +300,111 @@ export function ReportViewerClient({ scan, findings, remediations, hosts }: Repo
         )}
       </div>
 
+      {/* Application Map (Role-Based Access Inventory - Rule #22) */}
+      {findings.some((f) => f.category === "application-map") && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold text-slate-100 uppercase tracking-wider font-mono flex items-center gap-2">
+              <Layers className="w-4 h-4 text-cyan-400" />
+              Application Map (Role-Based Access Inventory)
+            </h2>
+            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-950/40 text-cyan-400 border border-cyan-500/30">
+              Rule #22 Inventory Only
+            </span>
+          </div>
+
+          <div className="p-4 rounded-xl bg-surface border border-cyan-950/60 font-mono text-xs text-slate-300 space-y-1">
+            <div className="font-bold text-cyan-400">Hard Gate Rule #22 Notice:</div>
+            <p className="text-[11px] text-slate-400">
+              Endpoints replayed across supplied role credentials for manual authorization review. WraithJS does not claim automated access-control vulnerability verdicts.
+            </p>
+          </div>
+
+          <div className="rounded-xl bg-surface border border-surface-border overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left font-mono text-xs">
+                <thead>
+                  <tr className="border-b border-surface-border bg-surface-elevated/40 text-slate-400 text-[11px]">
+                    <th className="py-2.5 px-4">Area</th>
+                    <th className="py-2.5 px-4">Endpoint Route</th>
+                    <th className="py-2.5 px-4">Reachable Under Roles</th>
+                    <th className="py-2.5 px-4">Blocked Roles</th>
+                    <th className="py-2.5 px-4">Shape Diff</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-surface-border">
+                  {findings
+                    .filter((f) => f.category === "application-map")
+                    .map((f) => {
+                      let meta: any = {};
+                      try {
+                        meta = JSON.parse(f.rawSnippet || "{}");
+                      } catch {}
+                      const area = meta.area || "root";
+                      const ep = meta.endpoint || f.fileLine || f.redactedValue;
+                      const reachable: string[] = meta.rolesReachable || [];
+                      const blocked: string[] = meta.rolesBlocked || [];
+                      const shapeDiffers: boolean = Boolean(meta.shapeDiffers);
+
+                      return (
+                        <tr key={f.id} className="hover:bg-slate-800/40 transition">
+                          <td className="py-3 px-4">
+                            <span className="px-2 py-0.5 rounded text-[10px] bg-slate-800 text-cyan-300 border border-slate-700 uppercase">
+                              {area}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 font-semibold text-slate-200">
+                            {ep}
+                          </td>
+                          <td className="py-3 px-4">
+                            <div className="flex flex-wrap gap-1">
+                              {reachable.length > 0 ? (
+                                reachable.map((r) => (
+                                  <span
+                                    key={r}
+                                    className="px-2 py-0.5 rounded text-[10px] bg-emerald-950/40 text-emerald-400 border border-emerald-500/30 font-bold"
+                                  >
+                                    ✓ {r}
+                                  </span>
+                                ))
+                              ) : (
+                                <span className="text-slate-500 text-[11px]">None</span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4">
+                            <div className="flex flex-wrap gap-1">
+                              {blocked.length > 0 ? (
+                                blocked.map((r) => (
+                                  <span
+                                    key={r}
+                                    className="px-2 py-0.5 rounded text-[10px] bg-slate-900 text-slate-400 border border-slate-700"
+                                  >
+                                    ✗ {r}
+                                  </span>
+                                ))
+                              ) : (
+                                <span className="text-slate-500 text-[11px]">None</span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4">
+                            {shapeDiffers ? (
+                              <span className="text-amber-400 text-[10px] font-bold">Differs across roles</span>
+                            ) : (
+                              <span className="text-slate-500 text-[10px]">Identical</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* AI Security Intelligence & Ghost Triage Section */}
       {(scan.aiSummary || findings.some((f) => f.aiImpact)) && (
         <div className="space-y-4">

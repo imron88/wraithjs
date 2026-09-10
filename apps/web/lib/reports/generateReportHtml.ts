@@ -452,6 +452,50 @@ export function generateReportHtml(data: ReportData): string {
     }
 
     ${
+      activeFindings.some((f) => f.category === "application-map")
+        ? `<!-- Application Map (Role-Based Access Inventory - Rule #22) -->
+        <h2>Application Map (Role-Based Access Inventory)</h2>
+        <div class="remediation-card avoid-break" style="border-left: 4px solid #06b6d4; margin-bottom: 16px;">
+          <div class="rem-title" style="color: #38bdf8;">Hard Gate Rule #22 Compliance Notice</div>
+          <div class="rem-impact" style="margin-bottom: 0;">
+            This section provides a response-diff inventory of discovered endpoints replayed across supplied role credentials for manual authorization review. WraithJS strictly presents inventory data and does not issue automated vulnerability verdicts.
+          </div>
+        </div>
+        <table class="findings-table">
+          <thead>
+            <tr>
+              <th style="width: 15%;">Area</th>
+              <th style="width: 35%;">Endpoint Route</th>
+              <th style="width: 25%;">Reachable Roles</th>
+              <th style="width: 25%;">Blocked Roles</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${activeFindings
+              .filter((f) => f.category === "application-map")
+              .map((f) => {
+                let meta: any = {};
+                try {
+                  meta = JSON.parse(f.rawSnippet || "{}");
+                } catch {}
+                const area = meta.area || "root";
+                const ep = meta.endpoint || f.fileLine || f.redactedValue;
+                const reachable = (meta.rolesReachable || []).join(", ") || "None";
+                const blocked = (meta.rolesBlocked || []).join(", ") || "None";
+                return `<tr class="avoid-break">
+                  <td><span class="sev-badge sev-info">${escapeHtml(area)}</span></td>
+                  <td><strong style="font-family: monospace; color: #38bdf8;">${escapeHtml(ep)}</strong></td>
+                  <td><span style="color: #10b981; font-weight: 600;">${escapeHtml(reachable)}</span></td>
+                  <td><span style="color: #94a3b8;">${escapeHtml(blocked)}</span></td>
+                </tr>`;
+              })
+              .join("")}
+          </tbody>
+        </table>`
+        : ""
+    }
+
+    ${
       scan.aiSummary || activeFindings.some((f) => f.aiImpact)
         ? `<!-- AI Security Intelligence & Ghost Triage Section -->
         <h2>AI Security Intelligence &amp; Ghost Triage</h2>

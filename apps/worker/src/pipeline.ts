@@ -21,7 +21,13 @@ import { checkDomainAxfr } from "./dns/axfrScanner.js";
 import { checkSubdomainTakeover } from "./dns/takeoverDetector.js";
 import { discoverTargetBuckets } from "./bucket/bucketProber.js";
 import { scanHostExposures } from "./exposure/exposureScanner.js";
-import { CandidateHost } from "./enumerator/types.js";
+import {
+  buildApplicationMap,
+  decryptRoleCredentials,
+  groupAppMapByRoute,
+  RoleCredential,
+} from "./appmap/appMapScanner.js";
+import { CandidateHost, LiveHost } from "./enumerator/types.js";
 
 export class ScanCancelledError extends Error {
   constructor(message = "Scan cancelled by user") {
@@ -222,6 +228,139 @@ async function persistFinding(finding: any, assetId: string, scanId: string) {
   });
 }
 
+/**
+ * Executes Authenticated Application/API Surface Mapping (Phase 17).
+ * Strictly Rule #22 compliant: Produces inventory only, severity is ALWAYS "info",
+ * NO automated vulnerability claims are made.
+ * All credentials are held transiently in memory, never logged in plaintext,
+ * and discarded post-scan per Rule #8 & #22.
+ */
+async function executeApplicationMapping(
+  scanId: string,
+  targetId: string,
+  targetValue: string,
+  targetMeta: Record<string, any>,
+  endpoints: Set<string>,
+  liveHosts: LiveHost[] = []
+): Promise<number> {
+  let activeRoleCredentials: RoleCredential[] = [];
+  const encKey =
+    process.env.APP_ENCRYPTION_KEY || "wraithjs_local_dev_encryption_key_32_bytes_long_ok";
+
+  if (
+    Array.isArray(targetMeta.encryptedRoleCredentials) &&
+    targetMeta.encryptedRoleCredentials.length > 0
+  ) {
+    try {
+      activeRoleCredentials = decryptRoleCredentials(
+        targetMeta.encryptedRoleCredentials,
+        encKey
+      );
+    } catch (err) {
+      console.error(`[Scan ${scanId}] Failed to decrypt role credentials:`, err);
+    }
+  } else if (
+    Array.isArray(targetMeta.roleCredentials) &&
+    targetMeta.roleCredentials.length > 0
+  ) {
+    activeRoleCredentials = targetMeta.roleCredentials;
+  }
+
+  // Also query DB for any existing Hidden Endpoint findings
+  try {
+    const existingEndpoints = await prisma.finding.findMany({
+      where: { scanId, category: "Hidden Endpoint" },
+      select: { redactedValue: true },
+    });
+    for (const ep of existingEndpoints) {
+      if (ep.redactedValue && ep.redactedValue.startsWith("/")) {
+        endpoints.add(ep.redactedValue);
+      }
+    }
+  } catch {}
+
+  if (activeRoleCredentials.length === 0 || endpoints.size === 0) {
+    return 0;
+  }
+
+  let appMapBaseUrl = targetMeta.appMapBaseUrl;
+  if (!appMapBaseUrl) {
+    if (liveHosts.length > 0 && liveHosts[0]) {
+      const firstHost = liveHosts[0];
+      const proto = firstHost.port === 443 ? "https" : "http";
+      appMapBaseUrl = `${proto}://${firstHost.hostname}:${firstHost.port}`;
+    } else {
+      appMapBaseUrl = targetValue.startsWith("http") ? targetValue : `http://${targetValue}`;
+    }
+  }
+
+  await logEvent(
+    scanId,
+    `Mapping authenticated application surface across ${activeRoleCredentials.length} role(s) on ${endpoints.size} endpoint(s)...`,
+    "detect"
+  );
+
+  const matrix = await buildApplicationMap(
+    appMapBaseUrl,
+    Array.from(endpoints),
+    activeRoleCredentials,
+    async (msg) => {
+      await logEvent(scanId, msg, "detect");
+    }
+  );
+
+  const summaries = groupAppMapByRoute(matrix);
+  let addedCount = 0;
+
+  for (const summary of summaries) {
+    await assertNotCancelled(scanId);
+    const snippetObj = {
+      endpoint: summary.endpoint,
+      method: summary.method,
+      area: summary.area,
+      rolesReachable: summary.rolesReachable,
+      rolesBlocked: summary.rolesBlocked,
+      shapeDiffers: summary.shapeDiffers,
+      roleResults: summary.roleResults,
+    };
+
+    // Strictly Rule #22 compliant: inventory only, severity is ALWAYS "info", NO vulnerability verdict
+    await prisma.finding.create({
+      data: {
+        scanId,
+        category: "application-map",
+        severity: "info",
+        confidence: "high",
+        redactedValue: `Route: ${summary.endpoint} [${summary.rolesReachable.join(", ") || "none"}]`,
+        fileLine: summary.endpoint,
+        rawSnippet: JSON.stringify(snippetObj, null, 2),
+        metadata: JSON.stringify(snippetObj),
+        status: "active",
+      },
+    });
+    addedCount++;
+  }
+
+  await logEvent(
+    scanId,
+    `Application Map generated: ${summaries.length} route(s) mapped across roles.`,
+    "detect"
+  );
+
+  // Rule #22 / Rule #8: Session tokens/cookies are discarded post-scan unless saved for monitoring
+  if (!targetMeta.saveForMonitoring && (targetMeta.roleCredentials || targetMeta.encryptedRoleCredentials)) {
+    const sanitizedMeta = { ...targetMeta };
+    delete sanitizedMeta.roleCredentials;
+    delete sanitizedMeta.encryptedRoleCredentials;
+    await prisma.target.update({
+      where: { id: targetId },
+      data: { metadata: JSON.stringify(sanitizedMeta) },
+    }).catch(() => {});
+  }
+
+  return addedCount;
+}
+
 export async function runScanPipeline(scanId: string): Promise<void> {
   const config = loadConfig();
 
@@ -300,6 +439,31 @@ export async function runScanPipeline(scanId: string): Promise<void> {
       await persistFinding(finding, assetRecord.id, scanId);
     }
 
+    const fileEndpoints = new Set<string>();
+    for (const ep of endpointFindings) {
+      fileEndpoints.add(ep.redactedValue);
+    }
+    let targetMetaFile: Record<string, any> = {};
+    if (scan.target.metadata) {
+      try {
+        targetMetaFile = JSON.parse(scan.target.metadata);
+      } catch {}
+    }
+    if (Array.isArray(targetMetaFile.testEndpoints)) {
+      for (const ep of targetMetaFile.testEndpoints) {
+        fileEndpoints.add(String(ep));
+      }
+    }
+    const appMapCount = await executeApplicationMapping(
+      scanId,
+      scan.targetId,
+      targetValue,
+      targetMetaFile,
+      fileEndpoints,
+      []
+    );
+    const totalFileFindings = allFindings.length + appMapCount;
+
     await prisma.scan.update({
       where: { id: scanId },
       data: {
@@ -308,14 +472,14 @@ export async function runScanPipeline(scanId: string): Promise<void> {
         totalSubdomains: 0,
         aliveSubdomains: 1,
         jsFilesCrawled: 1,
-        findingsCount: allFindings.length,
+        findingsCount: totalFileFindings,
         wafFingerprint: "Local File",
       },
     });
 
     await logEvent(
       scanId,
-      `Scan finished successfully! ${allFindings.length} finding(s) discovered in uploaded file.`,
+      `Scan finished successfully! ${totalFileFindings} finding(s) discovered in uploaded file.`,
       "done"
     );
     await finalizeScanCompletion(scanId, scan.targetId);
@@ -529,6 +693,7 @@ export async function runScanPipeline(scanId: string): Promise<void> {
   let totalCrawledAssets = 0;
   let totalFindingsCount = 0;
   const allFaviconResults: HostFaviconResult[] = [];
+  const allDiscoveredEndpoints = new Set<string>();
 
   // Parse any test fixtures or overrides from target metadata
   let targetMeta: Record<string, any> = {};
@@ -536,6 +701,11 @@ export async function runScanPipeline(scanId: string): Promise<void> {
     try {
       targetMeta = JSON.parse(scan.target.metadata);
     } catch {}
+  }
+  if (Array.isArray(targetMeta.testEndpoints)) {
+    for (const ep of targetMeta.testEndpoints) {
+      allDiscoveredEndpoints.add(String(ep));
+    }
   }
 
   // Persist all discovered live hosts to DB immediately with full DNS inventory (Phase 14)
@@ -785,6 +955,9 @@ export async function runScanPipeline(scanId: string): Promise<void> {
       // Run detectors
       const secretFindings = detectSecretsInAsset(asset.content, asset.url, resolver);
       const endpointFindings = extractEndpointsInAsset(asset.content, asset.url, resolver);
+      for (const ep of endpointFindings) {
+        allDiscoveredEndpoints.add(ep.redactedValue);
+      }
       const allFindings = [...secretFindings, ...endpointFindings];
 
       for (const finding of allFindings) {
@@ -950,6 +1123,17 @@ export async function runScanPipeline(scanId: string): Promise<void> {
       totalFindingsCount++;
     }
   }
+
+  // 6.6. Authenticated Application/API Surface Mapping (Phase 17)
+  const appMapCount = await executeApplicationMapping(
+    scanId,
+    scan.targetId,
+    targetValue,
+    targetMeta,
+    allDiscoveredEndpoints,
+    liveHosts
+  );
+  totalFindingsCount += appMapCount;
 
   // 7. Update Scan metrics and status
   await assertNotCancelled(scanId);

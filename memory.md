@@ -554,3 +554,42 @@ WraithJS pivoted from a CLI-only tool to a **full web app on Next.js**, matching
   - Production build across all monorepo workspaces compiles cleanly with 0 TypeScript/ESLint errors.
 - **Status**: **Phase 16 Definition of Done Fully Met.**
 - **Next**: Phase 17 (Authenticated Application/API Surface Mapping).
+
+## Phase 17 Completion — 2026-09-10
+
+- **Built**:
+  - `apps/worker/src/appmap/appMapScanner.ts`:
+    - Application Map scanning engine for replaying discovered endpoints across supplied role credentials.
+    - Strictly Rule #22 compliant: Produces inventory matrix only, never outputs automated access-control vulnerability claims or verdicts.
+    - `encryptRoleCredentials(credentials, key)`: AES-256-GCM encryption at rest for session tokens/cookies per Hard Gate Rule #8 & Rule #22.
+    - `decryptRoleCredentials(encrypted, key)`: Transient in-memory decryption for scan duration only; never logged.
+    - `computeResponseShapeHash(contentType, body)`: Computes SHA-256 of sorted top-level JSON keys or content structure; never stores full response bodies.
+    - `probeEndpointWithRole(baseUrl, endpointPath, role)`: Strictly read-only GET probing under role headers/cookies.
+    - `buildApplicationMap(baseUrl, endpoints, roles)`: Builds full reachability, status code, and response shape matrix across roles (including baseline anonymous).
+    - `groupAppMapByRoute(matrix)` & `getRouteArea(endpoint)`: Groups inventory results by endpoint route and application area (e.g. `admin`, `api`, `auth`, `root`). Detects shape differences across reachable roles.
+  - `apps/worker/src/pipeline.ts`:
+    - Harvests discovered endpoints dynamically from asset extraction (`extractEndpointsInAsset`) and test inputs.
+    - Integrated step 6.6 `executeApplicationMapping`: Decrypts stored role credentials transiently, replays endpoints across roles, creates `application-map` findings with severity strictly set to `"info"` (Rule #22 compliance).
+    - Discards stored credentials from `target.metadata` post-scan unless `saveForMonitoring` is enabled (Rule #22 & #8 compliance).
+  - `apps/web/app/api/internal/scans/route.ts`:
+    - Updated scan intake endpoint to accept `roleCredentials` and encrypt them with AES-256-GCM before persisting into `target.metadata`.
+  - `apps/web/lib/reports/generateReportHtml.ts`:
+    - Added dedicated "Application Map (Role-Based Access Inventory)" report section featuring a Hard Gate Rule #22 compliance banner and route inventory table.
+  - `apps/web/app/(dashboard)/reports/[scanId]/ReportViewerClient.tsx`:
+    - Added interactive Application Map section displaying route paths, areas, role reachability badges (green checkmarks for accessible roles, gray crosses for blocked roles), and response shape diff indicators.
+  - `apps/web/app/(dashboard)/scans/new/page.tsx`:
+    - Added "Role Credentials (Authenticated Application Mapping)" UI in Advanced Probing Options, enabling Ronak to configure role tokens/cookies with AES-256-GCM encryption at rest.
+  - `packages/shared/src/remediation.ts`:
+    - Added comprehensive remediation guide for `application-map` focusing on manual access control review (RBAC/ABAC verification, BFLA/BOLA mitigation).
+  - `test-phase17-dod.mjs`: Complete automated 6-step Definition of Done verification suite.
+- **Verification Results**:
+  - `test-phase17-dod.mjs` passed all 6/6 verification steps with exit code 0:
+    1. AES-256-GCM token encryption and decryption verified; plaintext tokens never present in ciphertext (Rule #8 & #22).
+    2. Response shape hashing verified: JSON keys hashed without storing response body content.
+    3. Authenticated fixture server started on port 3099 with `/api/public/info`, `/api/user/profile`, and `/admin/settings`.
+    4. Direct role-replay matrix verified: `/admin/settings` reachable under `admin` (HTTP 200), blocked under `user` (HTTP 403), blocked under `anonymous` (HTTP 401).
+    5. Full scan pipeline E2E: completed scan with Application Map findings; all findings strictly verified as `info` inventory with zero automated vulnerability claims (Rule #22 verified); role tokens discarded from target metadata post-scan.
+    6. HTML report template and remediation guide verified with Rule #22 notice and route inventory table.
+  - Production build across `@wraithjs/shared`, `@wraithjs/worker`, and `@wraithjs/web` compiles cleanly with 0 TypeScript/ESLint errors.
+- **Status**: **Phase 17 Definition of Done Fully Met.**
+- **Next**: Phase 18 (Unified Correlation, Reporting & Final Polish).
